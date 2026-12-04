@@ -272,7 +272,7 @@ class ReleaseSigningTests(unittest.TestCase):
                     self.assertEqual(record["filename"], f"openwrt-rootfs-{arch}.tar.gz")
                     self.assertEqual(
                         record["url"],
-                        f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{source_sha}/{record['filename']}",
+                        f"https://github.com/t0fox/z2ow/releases/download/openwrt-{source_sha}/{record['filename']}",
                     )
                     self.assertEqual(record["size_bytes"], (artifact_dir / record["filename"]).stat().st_size)
                     self.assertEqual(len(record["sha256"]), 64)
