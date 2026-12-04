@@ -30,7 +30,7 @@ Z2K_TEST_CURL_ARGS="$TEMP/curl-args"
 Z2K_TEST_WGET_ARGS="$TEMP/wget-args"
 export PATH Z2K_TEST_CURL_ARGS Z2K_TEST_WGET_ARGS
 eval "$BLOCK"
-download https://example.invalid/UPDATES.json "$TEMP/manifest"
+download https://example.invalid/openwrt-rootfs.tar.gz "$TEMP/archive"
 
 ARGS="$(cat "$TEMP/curl-args")"
 case " $ARGS " in
@@ -42,4 +42,11 @@ case " $ARGS " in
     *) echo "Ожидался общий лимит curl 600 секунд, получено: $ARGS" >&2; exit 1 ;;
 esac
 [ ! -e "$TEMP/wget-args" ] || { echo "Bootstrap выбрал wget вместо curl" >&2; exit 1; }
+download https://example.invalid/UPDATES.json "$TEMP/manifest" 30
+
+ARGS="$(cat "$TEMP/curl-args")"
+case " $ARGS " in
+    *" --max-time 30 "*) ;;
+    *) echo "Ожидался лимит curl 30 секунд для манифеста, получено: $ARGS" >&2; exit 1 ;;
+esac
 echo "SUITE[ow-bootstrap-timeout]: pass=1 fail=0"

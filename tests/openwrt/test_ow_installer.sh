@@ -117,10 +117,10 @@ case "$url" in
             cp "$Z2K_TEST_ARTIFACT" "$dest"
             printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null
         else cp "$Z2K_TEST_ARTIFACT" "$dest"; fi ;;
-    https://raw.githubusercontent.com/t0fox/z2ow/main/UPDATES.json) exit 19 ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json)
+    https://raw.githubusercontent.com/t0fox/z2ow/main/UPDATES.json\?*) exit 19 ;;
+    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json\?*)
         cp "$Z2K_TEST_PROD_MANIFEST" "$dest" ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig)
+    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig\?*)
         cp "$Z2K_TEST_PROD_SIGNATURE" "$dest" ;;
     https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*.pub)
         cp "$Z2K_TEST_PUBKEY" "$dest" ;;
@@ -298,6 +298,8 @@ else
 fi
 assert_eq "verified mirror bootstrap enters install_release" r-87 "$(cat "$T/install-call" 2>/dev/null)"
 assert_contains "bootstrap retries signed manifest through jsDelivr" "$T/wget.log" 'https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json'
+assert_contains "установщик сообщает об использовании резервного зеркала" \
+    "$T/mirror-out" "использую резервное зеркало"
 assert_contains "artifact downloader tries direct GitHub first" "$T/wget.log" 'https://github.com/t0fox/z2ow/releases/download/'
 assert_contains "artifact downloader rejects first wrong mirror" "$T/wget.log" 'https://ghproxy.net/https://github.com/'
 assert_contains "artifact downloader reaches second mirror" "$T/wget.log" 'https://gh-proxy.com/https://github.com/'

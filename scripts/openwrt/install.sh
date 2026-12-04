@@ -217,7 +217,7 @@ done
 command -v jsonfilter >/dev/null 2>&1 || die "после установки системных зависимостей отсутствует jsonfilter"
 
 if command -v curl >/dev/null 2>&1; then
-    download() { curl --fail --location --silent --show-error --connect-timeout 10 --max-time 600 -o "$2" "$1"; }
+    download() { curl --fail --location --silent --show-error --connect-timeout 10 --max-time "${3:-600}" -o "$2" "$1"; }
 elif command -v wget >/dev/null 2>&1; then
     download() { wget -q -T 15 -O "$2" "$1"; }
 else
@@ -304,19 +304,15 @@ value_type() { jsonfilter -i "$MANIFEST" -t "@.$1" 2>/dev/null | head -n 1; }
 
 fetch_verified_manifest() {
     _manifest_verified=0
-    # Предпочитать независимый CDN по умолчанию: DNS raw-origin в тестовой сети задерживался.
-    # Явно заданный приёмочный источник сохраняет свой приоритет.
-    if [ "${_acceptance_source:-0}" = 1 ]; then
-        _manifest_bases="$BASE https://cdn.jsdelivr.net/gh/t0fox/z2ow@main"
-    else
-        _manifest_bases="https://cdn.jsdelivr.net/gh/t0fox/z2ow@main $BASE"
-    fi
-    for _manifest_base in $_manifest_bases; do
+    # CDN может хранить предыдущий подписанный выпуск. Сначала запросить
+    # обе части пары из main с одним параметром обхода кеша.
+    _manifest_query="?z2kcb=$(date +%s)-$$"
+    for _manifest_base in "$BASE" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main"; do
         _candidate_manifest="$TMP/UPDATES.candidate.json"
         _candidate_signature="$_candidate_manifest.sig"
         _candidate_pubkey="$_candidate_manifest.pub"
         rm -f "$_candidate_manifest" "$_candidate_signature" "$_candidate_pubkey"
-        download "$_manifest_base/UPDATES.json" "$_candidate_manifest" || continue
+        download "$_manifest_base/UPDATES.json$_manifest_query" "$_candidate_manifest" 30 || continue
         MANIFEST="$_candidate_manifest"
         _key_id=$(value signing.key_id)
         printf '%s' "$_key_id" | grep -Eq '^[0-9a-f]{64}$' || continue
@@ -324,10 +320,10 @@ fetch_verified_manifest() {
             *" $_key_id "*) ;;
             *) continue ;;
         esac
-        download "$_manifest_base/scripts/openwrt/release-keys/$_key_id.pub" "$_candidate_pubkey" || continue
+        download "$_manifest_base/scripts/openwrt/release-keys/$_key_id.pub" "$_candidate_pubkey" 30 || continue
         _actual_key_id=$(openssl pkey -pubin -in "$_candidate_pubkey" -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
         [ "$_actual_key_id" = "$_key_id" ] || continue
-        download "$_manifest_base/UPDATES.json.sig" "$_candidate_signature" || continue
+        download "$_manifest_base/UPDATES.json.sig$_manifest_query" "$_candidate_signature" 30 || continue
         if openssl pkeyutl -verify -rawin -pubin -inkey "$_candidate_pubkey" \
             -in "$_candidate_manifest" -sigfile "$_candidate_signature" >/dev/null 2>&1; then
             cp "$_candidate_manifest" "$TMP/UPDATES.json" \
@@ -362,6 +358,9 @@ if [ "$_acceptance_source" = 1 ]; then
 else
     fetch_verified_manifest \
         || die "прямой источник и проверяемое зеркало не предоставили валидную подпись UPDATES.json"
+    if [ "$_manifest_base" != "$BASE" ]; then
+        progress "использую резервное зеркало, версия выпуска на нём может отставать"
+    fi
 fi
 progress "подпись UPDATES.json подтверждена закреплённым ключом"
 

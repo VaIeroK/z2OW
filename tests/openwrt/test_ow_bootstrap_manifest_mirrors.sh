@@ -20,9 +20,9 @@ openssl genpkey -algorithm ED25519 -out "$T/test.key" 2>/dev/null || exit 1
 openssl pkey -in "$T/test.key" -pubout -out "$T/test.pub" 2>/dev/null || exit 1
 KEY_ID="$(openssl pkey -pubin -in "$T/test.pub" -outform DER 2>/dev/null \
     | sha256sum | awk '{print $1}')"
-printf '{"schema":1,"signing":{"key_id":"%s"},"source":"origin"}\n' "$KEY_ID" \
+printf '{"schema":1,"signing":{"key_id":"%s"},"current":"p-88.18","seq":196}\n' "$KEY_ID" \
     > "$T/origin.json"
-printf '{"schema":1,"signing":{"key_id":"%s"},"source":"mirror"}\n' "$KEY_ID" \
+printf '{"schema":1,"signing":{"key_id":"%s"},"current":"p-87.37","seq":182}\n' "$KEY_ID" \
     > "$T/mirror.json"
 openssl pkeyutl -sign -rawin -inkey "$T/test.key" -in "$T/mirror.json" \
     -out "$T/mirror.sig" 2>/dev/null || exit 1
@@ -47,17 +47,18 @@ _run_manifest_case() {
             download() {
                 printf "%s\n" "$1" >> "$TMP/sources.log"
                 case "$1" in
-                    https://origin.invalid/z2ow/main/UPDATES.json)
+                    https://origin.invalid/z2ow/main/UPDATES.json|https://origin.invalid/z2ow/main/UPDATES.json\?*)
+                        [ "$MODE" != unavailable ] || return 1
                         cp "$T/origin.json" "$2" ;;
                     https://origin.invalid/z2ow/main/scripts/openwrt/release-keys/*)
                         cp "$T/test.pub" "$2" ;;
-                    https://origin.invalid/z2ow/main/UPDATES.json.sig)
-                        if [ "$MODE" = direct ]; then cp "$T/origin.sig" "$2"; else cp "$T/invalid.sig" "$2"; fi ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json)
-                        if [ "$MODE" = direct ]; then return 1; else cp "$T/mirror.json" "$2"; fi ;;
+                    https://origin.invalid/z2ow/main/UPDATES.json.sig*)
+                        if [ "$MODE" = fresh ]; then cp "$T/origin.sig" "$2"; else cp "$T/invalid.sig" "$2"; fi ;;
+                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json|https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json\?*)
+                        cp "$T/mirror.json" "$2" ;;
                     https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*)
                         cp "$T/test.pub" "$2" ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig)
+                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig*)
                         if [ "$MODE" = reject ]; then cp "$T/invalid.sig" "$2"; else cp "$T/mirror.sig" "$2"; fi ;;
                     *) return 1 ;;
                 esac
@@ -72,21 +73,33 @@ if _run_manifest_case mirror; then
 else
     _t_bad "подпись прямого источника отклонена, зеркало выбрано"
 fi
-assert_eq "сначала запрашивается быстрое зеркало" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json" "$(head -n 1 "$T/mirror/sources.log")"
 assert_eq "в выбранном манифесте байты подписанного зеркала" \
     "$(cat "$T/mirror.json")" "$(cat "$T/mirror/UPDATES.json")"
 assert_contains "манифест привязан к подтверждённому зеркалу" \
     "$T/mirror/sources.log" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig"
 
-if _run_manifest_case direct; then
-    _t_ok "при отказе CDN принят подписанный raw-origin"
+if _run_manifest_case fresh; then
+    _t_ok "принят подписанный манифест основного источника"
 else
-    _t_bad "при отказе CDN принят подписанный raw-origin"
+    _t_bad "принят подписанный манифест основного источника"
 fi
-assert_eq "raw-origin fallback сохранил подписанный manifest" \
-    "$(cat "$T/origin.json")" "$(cat "$T/direct/UPDATES.json")"
-assert_contains "raw-origin fallback скачал подпись" \
-    "$T/direct/sources.log" "https://origin.invalid/z2ow/main/UPDATES.json.sig"
+assert_eq "старый подписанный выпуск с CDN уступает свежему выпуску из main" \
+    "$(cat "$T/origin.json")" "$(cat "$T/fresh/UPDATES.json")"
+_first_url="$(head -n 1 "$T/fresh/sources.log")"
+case "$_first_url" in
+    https://origin.invalid/z2ow/main/UPDATES.json\?z2kcb=*)
+        _t_ok "сначала запрашивается основной источник в обход кеша" ;;
+    *) _t_bad "сначала запрашивается основной источник в обход кеша" ;;
+esac
+assert_contains "манифест и подпись запрошены с одним параметром обхода кеша" \
+    "$T/fresh/sources.log" "https://origin.invalid/z2ow/main/UPDATES.json.sig?${_first_url#*\?}"
+
+if _run_manifest_case unavailable; then
+    assert_eq "при недоступности основного источника принят подписанный манифест CDN" \
+        "$(cat "$T/mirror.json")" "$(cat "$T/unavailable/UPDATES.json")"
+else
+    _t_bad "при недоступности основного источника принят подписанный манифест CDN"
+fi
 
 if _run_manifest_case reject; then
     _t_bad "отклоняются неподписанные пары со всех источников"
@@ -98,15 +111,6 @@ if [ ! -e "$T/reject/UPDATES.json" ]; then
 else
     _t_bad "непроверенный manifest не публикуется"
 fi
-
-if _acceptance_source=1 _run_manifest_case override; then
-    _t_ok "явный приёмочный источник проверяется первым"
-else
-    _t_bad "явный приёмочный источник проверяется первым"
-fi
-assert_eq "явный источник сохраняет приоритет" \
-    "https://origin.invalid/z2ow/main/UPDATES.json" \
-    "$(head -n 1 "$T/override/sources.log")"
 
 _untrusted_id="$(printf '%064d' 0)"
 if _run_manifest_case untrusted "$_untrusted_id"; then
