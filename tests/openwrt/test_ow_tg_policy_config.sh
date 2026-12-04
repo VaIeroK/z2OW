@@ -19,7 +19,6 @@ TG_DC_MAP_ENDPOINTS_PATH="/etc/z2k/telegram-dc-endpoints.tsv"
 TG_CONNECTION_MODE="manual"
 TG_CONNECTION_LIMIT="64"
 TG_CF_WORKER_DOMAINS="worker-one.example.com worker-two.example.net"
-TG_CF_TRANSPORT="tls"
 EOF
 
 export Z2K_ROOT="$T/root" Z2K_ETC="$T/etc/z2k" Z2K_CONFIG="$T/etc/z2k/config"
@@ -89,8 +88,6 @@ assert_eq "ручной максимум переживает create_official_co
 assert_eq "домены Worker переживают create_official_config" \
     "worker-one.example.com worker-two.example.net" \
     "$(z2k_ow_tg_cfg TG_CF_WORKER_DOMAINS '')"
-assert_eq "режим только TLS переживает регенерацию и передаётся прокси" \
-    "--cf-transport=tls" "$(z2k_ow_tg_with_argv _transport_arg)"
 
 # Управление Worker проверяет DNS-имя, пишет OpenWrt-owned конфиг атомарно и
 # сохраняет остальные Telegram-настройки при добавлении и удалении.
@@ -161,10 +158,10 @@ assert_contains "новая установка сохраняет режим Aut
     'TG_CONNECTION_MODE=auto'
 assert_contains "новая установка сохраняет безопасный Auto-предел" "$Z2K_TG_POLICY_CONFIG" \
     'TG_CONNECTION_LIMIT=32'
-assert_eq "по умолчанию прокси и диагностика получают автоматический выбор транспорта" \
-    "--cf-transport=auto" "$(z2k_ow_tg_with_argv _transport_arg)"
-printf 'TG_CF_TRANSPORT=unknown\n' >> "$Z2K_TG_POLICY_CONFIG"
-assert_eq "некорректный транспорт сохраняет обязательный TLS и не мешает старту" \
-    "--cf-transport=tls" "$(z2k_ow_tg_with_argv _transport_arg)"
+assert_eq "прокси и диагностика используют WebSocket на TCP/80 для резервного пула" \
+    "--cf-transport=plain" "$(z2k_ow_tg_with_argv _transport_arg)"
+printf 'TG_CF_TRANSPORT=tls\n' >> "$Z2K_TG_POLICY_CONFIG"
+assert_eq "старое значение TLS в файле и окружении не меняет резервный транспорт" \
+    "--cf-transport=plain" "$(TG_CF_TRANSPORT=tls z2k_ow_tg_with_argv _transport_arg)"
 
 _t_done
