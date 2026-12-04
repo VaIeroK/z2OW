@@ -177,6 +177,18 @@ class CandidateServer:
 def make_helpers(directory: Path, server_url: str) -> tuple[Path, Path, Path, Path]:
     bindir = directory / "bin"
     bindir.mkdir()
+    id_command = bindir / "id"
+    id_command.write_text(
+        '#!/bin/sh\n'
+        'if [ "${1:-}" = -u ] && [ -n "${Z2K_TEST_BOOTSTRAP_ID_MARKER:-}" ] '
+        '&& [ ! -e "$Z2K_TEST_BOOTSTRAP_ID_MARKER" ]; then\n'
+        '    : > "$Z2K_TEST_BOOTSTRAP_ID_MARKER" && printf "0\\n"\n'
+        'else\n'
+        '    exec /usr/bin/id "$@"\n'
+        'fi\n',
+        encoding="utf-8",
+    )
+    id_command.chmod(0o755)
     apk = bindir / "apk"
     apk.write_text(
         '''#!/bin/sh
@@ -202,7 +214,7 @@ case "$action" in
             "$Z2K_TEST_APK_PACKAGES" > "$tmp" || exit 1
         mv "$tmp" "$Z2K_TEST_APK_PACKAGES"
         ;;
-    add) exit 0 ;;
+    update|add) exit 0 ;;
     *) exit 2 ;;
 esac
 ''',
@@ -353,7 +365,9 @@ def main() -> int:
     # установщика с временными данными в tmpfs сначала нужно задать постоянный
     # каталог Z2K_OW_INSTALL_TMP, иначе проверка при малом объёме памяти не пройдёт.
     previous_requires_disk_transition = previous_uses_tmpfs_install_staging(previous_paths_text)
-    use_generic_candidate = legacy_installer and isinstance(candidate_manifest.get("artifact"), dict)
+    use_generic_candidate = (legacy_installer or args.legacy_tmpfs_transition) and isinstance(
+        candidate_manifest.get("artifact"), dict
+    )
     if use_generic_candidate:
         candidate_record = candidate_manifest["artifact"]
     else:
@@ -391,6 +405,11 @@ def main() -> int:
         workspace = Path(temp_name)
         sysroot = workspace / "sysroot"
         seed_previous_root(args.previous_archive, sysroot)
+        with tarfile.open(args.candidate_archive, "r:gz") as candidate:
+            cli_paths = {name.removeprefix("./") for name in candidate.getnames()}
+        cli_migration = (sysroot / "usr/bin/z2kow").exists() and (
+            "usr/bin/z2ow" in cli_paths and "usr/bin/z2kow" not in cli_paths
+        )
         state_path = sysroot / "etc/z2k/state/installed-release"
         state_path.write_text(f"tag={previous_tag}\nseq={previous_seq}\n", encoding="utf-8")
         old_installer = (sysroot / "usr/sbin/install_release").read_bytes()
@@ -415,6 +434,8 @@ def main() -> int:
 
         filename = str(candidate_record["filename"])
         candidate_for_server = dict(candidate_manifest)
+        if use_generic_candidate:
+            candidate_for_server.pop("artifacts", None)
         if isinstance(candidate_for_server.get("artifacts"), dict) and args.architecture in candidate_for_server["artifacts"]:
             candidate_for_server["artifacts"][args.architecture] = dict(candidate_record)
         else:
@@ -568,7 +589,7 @@ def main() -> int:
                        reinstall: bool = False, expected: bool = True, requested_tag: str | None = None,
                        bootstrap_manifest: Path | None = None,
                        bootstrap_signature: Path | None = None,
-                       bootstrap_artifact: Path | None = None) -> str:
+                       bootstrap_artifact: Path | None = None, previous_preflight: bool = False) -> str:
                 env = base_env.copy()
                 if temp_parent is None:
                     # Проверяем обычную среду панели без заданного пути:
@@ -587,14 +608,29 @@ def main() -> int:
                     env["Z2K_OW_BOOTSTRAP_ARTIFACT"] = str(bootstrap_artifact)
                 service_log.write_text("", encoding="utf-8")
                 failure_count.unlink(missing_ok=True)
-                current_tag = state_record(state_path).get("tag")
-                verifier = ("движок предыдущего релиза" if current_tag == previous_tag
+                using_previous_engine = digest(old_release) == old_installer_sha
+                verifier = ("движок предыдущего релиза" if using_previous_engine
                             else "движок установленного кандидата")
                 run(["sh", "-c",
                      '. "$Z2K_ADAPTER_DIR/paths.sh"; . "$Z2K_LIB/utils.sh"; '
                      '. "$Z2K_LIB/auto_update.sh"; . "$Z2K_ADAPTER_DIR/manifest.sh"; '
                      'z2k_ow_manifest_verify_signature "$Z2K_OW_BOOTSTRAP_MANIFEST" "$Z2K_OW_BOOTSTRAP_SIGNATURE"',
                      "sh"], env=env, label=f"{verifier} проверяет подпись кандидата перед {label}")
+                if cli_migration and using_previous_engine and not previous_preflight:
+                    # До переименования движок требует старое имя в архиве.
+                    # Штатный bootstrap проверяет архив и запускает его движок,
+                    # пока предыдущий выпуск остаётся установленным.
+                    bootstrap_id = workspace / "bootstrap-id"
+                    bootstrap_id.unlink(missing_ok=True)
+                    env.pop("Z2K_OW_INSTALL_WORK", None)
+                    env.update({
+                        "TMPDIR": str(workspace),
+                        "Z2K_OPENWRT_RELEASE_FILE": str(release_file),
+                        "Z2K_TEST_BOOTSTRAP_ID_MARKER": str(bootstrap_id),
+                        "Z2KOW_TRUST_KEY": str(first_public),
+                    })
+                    return run(["sh", str(ROOT / "scripts/openwrt/install.sh")],
+                               env=env, expected=expected, label=label)
                 return run(["sh", str(sysroot / "usr/sbin/install_release"),
                             *( ["--reinstall"] if reinstall else [] ), requested_tag or candidate_tag],
                            env=env, expected=expected, label=label)
@@ -627,6 +663,7 @@ def main() -> int:
                             ram_tmp_parent,
                             f"предыдущий {previous_tag} updater отказывает на tmpfs при 8 МиБ MemAvailable",
                             expected=False,
+                            previous_preflight=True,
                         )
                     finally:
                         meminfo.write_text(original_meminfo, encoding="utf-8")
@@ -688,13 +725,17 @@ def main() -> int:
             if any(Path(f"{service_state}.{service}").read_text(encoding="utf-8").strip() != "running"
                    for service in ("z2k", "z2k-webpanel")):
                 raise RuntimeError("после upgrade служба или панель не запущена")
-            if (disk_tmp_parent / "z2ow-release").exists():
+            if cli_migration and (
+                not os.access(sysroot / "usr/bin/z2ow", os.X_OK) or (sysroot / "usr/bin/z2kow").exists()
+            ):
+                raise RuntimeError("переход не установил единственную команду z2ow")
+            if (disk_tmp_parent / "z2kow-release").exists():
                 raise RuntimeError("после успеха остался временный рабочий каталог")
             if not legacy_installer:
                 if not candidate_has_persistent_default:
                     raise RuntimeError("release candidate does not default panel staging to persistent storage")
                 default_parent = configured_default_tmp()
-                if (default_parent / "z2ow-release").exists():
+                if (default_parent / "z2kow-release").exists():
                     raise RuntimeError("обычный staging панели не очищен после обновления")
                 panel_update_default_persistent = True
 
@@ -777,7 +818,7 @@ def main() -> int:
                            for service in ("z2k", "z2k-webpanel")):
                         raise RuntimeError("обычное обновление панели оставило службу остановленной")
                     default_tmp = configured_default_tmp()
-                    if (default_tmp / "z2ow-release").exists():
+                    if (default_tmp / "z2kow-release").exists():
                         raise RuntimeError("обычный путь staging не очищен после обновления")
                     panel_update_default_persistent = True
                 else:
@@ -788,7 +829,7 @@ def main() -> int:
                 raise RuntimeError("upgrade не скачал архив через обычный release endpoint")
             expected_download_roots = [sysroot / "usr/lib/.z2k-install"]
             if previous_requires_disk_transition:
-                expected_download_roots.append(disk_tmp_parent / "z2ow-release")
+                expected_download_roots.append(disk_tmp_parent / "z2kow-release")
             if any(not any(Path(destination).is_relative_to(root) for root in expected_download_roots)
                    for destination in downloads):
                 raise RuntimeError(f"архив релиза скачивался вне постоянного workspace: {downloads}")
@@ -800,6 +841,7 @@ def main() -> int:
                     "schema": 1,
                     "result": "passed",
                     "environment": "previous-published-installer",
+                    "upgrade_entrypoint": "verified-bootstrap" if cli_migration else "install_release",
                     "architecture": args.architecture,
                     "previous_tag": previous_tag,
                     "previous_seq": previous_seq,
