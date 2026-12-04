@@ -17,17 +17,32 @@ sed "s|/tmp/z2k-log|$T/logroot|g" \
 
 cat > "$T/bin/curl" <<'STUB'
 #!/bin/sh
-out= url= http_code=0
+out= url= http_code=0 body= pinned= authenticated=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o) out="$2"; shift 2 ;;
         -w) http_code=1; shift 2 ;;
+        --data) body="$2"; shift 2 ;;
+        --resolve) pinned="$2"; shift 2 ;;
+        -H) case "$2" in 'X-Z2K-Auth: '?*) authenticated=1 ;; esac; shift 2 ;;
         https://*) url="$1"; shift ;;
         *) shift ;;
     esac
 done
 case "$url" in
+    'https://85.192.60.175.nip.io/resolve')
+        [ "$pinned" = '85.192.60.175.nip.io:443:85.192.60.175' ] || exit 2
+        [ "$authenticated" = 1 ] || exit 2
+        printf '%s\n' vps >> "$INSTA_TEST_ROUTE_LOG"
+        [ "${INSTA_TEST_RELAY_FAIL:-0}" != 1 ] || exit 22
+        printf '%s\n' "$body" | tr -d '"' | sed 's/.*\[//; s/\].*//' \
+            | awk -F, -v ip="${INSTA_TEST_IP:-57.144.245.32}" '
+                { printf "{\"results\": {"; for (i=1; i<=NF; i++)
+                    printf "%s\"%s\":[\"%s\"]", (i>1 ? ", " : ""), $i, ip;
+                  print "}}" }'
+        ;;
     *'?name='*)
+        printf '%s\n' doh >> "$INSTA_TEST_ROUTE_LOG"
         [ -n "$out" ] || exit 2
         printf '{"Answer":[{"type":1,"TTL":300,"data":"%s"}]}\n' \
             "${INSTA_TEST_IP:-57.144.245.32}" > "$out"
@@ -73,6 +88,7 @@ chmod 0755 "$T/bin/curl" "$T/bin/jsonfilter" "$T/bin/uci" "$T/bin/dnsmasq-init"
 
 # Проверка изолирует транзакцию dnsmasq. TLS-пробы проверяет отдельный тест.
 export Z2K_IP_PROBE=0
+export INSTA_TEST_ROUTE_LOG="$T/resolver.log"
 HOSTS='instagram.com www.instagram.com graph.instagram.com api.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com static.xx.fbcdn.net scontent.xx.fbcdn.net web.whatsapp.com www.whatsapp.com scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com'
 for host in $HOSTS; do printf '57.144.245.32 %s\n' "$host"; done > "$T/state/insta-hosts"
 cp "$T/state/insta-hosts" "$T/state/before"
@@ -95,13 +111,19 @@ if cmp -s "$T/state/before" "$T/state/insta-hosts"; then
 else
     bad "refresh без изменений изменил исходные записи"
 fi
+if [ "$(cat "$INSTA_TEST_ROUTE_LOG")" = vps ] \
+    && grep -qF 'источник адресов: VPS upstream (85.192.60.175)' "$T/refresh.log"; then
+    ok "OpenWrt использовал VPS upstream по закреплённому IP"
+else
+    bad "OpenWrt не использовал VPS upstream как основной источник"
+fi
 if find "$T/state" -name 'insta-hosts.z2k-backup.*' | grep -q .; then
     bad "после no-op refresh остался временный backup"
 else
     ok "после no-op refresh временный backup удалён"
 fi
 
-if INSTA_TEST_IP=57.144.245.33 DNSMASQ_FAIL_RESTART=1 \
+if INSTA_TEST_IP=57.144.245.33 DNSMASQ_FAIL_RESTART=1 INSTA_TEST_RELAY_FAIL=1 \
     Z2K_PLATFORM=openwrt Z2K_ROOT="$REPO" ZAPRET2_DIR="$T" \
     CONFIG_FILE="$T/config" LOG_FILE="$T/refresh.log" Z2K_STUB_PATH="$T/bin" \
     Z2K_INSTA_HOSTS_FILE="$T/state/insta-hosts" \
@@ -112,6 +134,11 @@ if INSTA_TEST_IP=57.144.245.33 DNSMASQ_FAIL_RESTART=1 \
     ok "refresh с отказом restart завершился с контролируемым восстановлением"
 else
     bad "refresh с отказом restart завершился с ошибкой"
+fi
+if grep -qx doh "$INSTA_TEST_ROUTE_LOG"; then
+    ok "при отказе VPS OpenWrt запрашивает адреса через DoH"
+else
+    bad "при отказе VPS OpenWrt не обратился к резервному DoH"
 fi
 if cmp -s "$T/state/before" "$T/state/insta-hosts"; then
     ok "отказ restart восстановил полный предыдущий файл"

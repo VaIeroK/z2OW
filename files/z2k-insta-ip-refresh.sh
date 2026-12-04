@@ -54,7 +54,7 @@ agh_sync_on_exit() {
 trap agh_sync_on_exit EXIT
 trap 'exit 1' HUP INT TERM
 
-RELAY_URL="https://213.176.74.63.nip.io/resolve"
+RELAY_URL="https://85.192.60.175.nip.io/resolve"
 # АДРЕС РЕЛЕЯ БЕРЁМ ИЗ ИМЕНИ, А НЕ У РЕЗОЛВЕРА.
 # nip.io — wildcard-DNS: ответ по определению равен первым четырём меткам хоста.
 # Спрашивать его значит без нужды зависеть от резолвера роутера, а он у людей
@@ -145,9 +145,8 @@ if [ -f "$CONFIG" ]; then
     fi
 fi
 
-# 2. Keep the upstream resolver/filter/probe flow and select only the host
-# record backend per platform. OpenWrt stores records in a dedicated dnsmasq
-# addnhosts file; Keenetic continues to use ndmc exactly as before.
+# 2. Адреса запрашивает общий резолвер upstream. OpenWrt использует
+# dnsmasq для записей и прямой DoH как резерв. Keenetic использует ndmc.
 INSTA_BACKEND="keenetic"
 if [ "${Z2K_PLATFORM:-keenetic}" = openwrt ]; then
     _insta_adapter="${Z2K_INSTA_ADAPTER:-${Z2K_ROOT:-$ZAPRET2_DIR}/platform/openwrt/insta-ip.sh}"
@@ -204,61 +203,33 @@ insta_add_host() {
 existing=$(insta_show_running_config \
     | awk '/^ip host/ && ($3 ~ /(^|\.)instagram\.com$/ || $3 ~ /(^|\.)cdninstagram\.com$/ || $3 == "static.xx.fbcdn.net" || $3 == "scontent.xx.fbcdn.net" || $3 ~ /(^|\.)whatsapp\.(com|net)$/) {print}')
 if [ -z "$existing" ]; then
-    log "записей ip host для управляемых доменов нет — пропишу заново, если VPS ответит"
+    log "для управляемых доменов нет записей. Новые записи появятся после проверки адресов"
 else
     log "found existing ip host records: $(printf '%s\n' "$existing" | wc -l | tr -d ' ')"
 fi
 
-# 4. OpenWrt разрешает адреса через независимые локальные DoH endpoints;
-#    Keenetic сохраняет существующий HMAC-контракт с VPS.
-parsed=""
-if [ "$INSTA_BACKEND" = openwrt ]; then
-    parsed=$(z2k_ow_insta_resolve_hosts $HOSTS 2>>"$LOG") || {
-        log "FAIL: локальные DNS-резолверы и допустимый кэш недоступны"
-        exit 1
-    }
-else
-# 4. Для Keenetic формируем тело запроса по прежнему контракту.
-body='{"hosts":['
-first=1
-for h in $HOSTS; do
-    if [ "$first" = "1" ]; then
-        body="${body}\"${h}\""
-        first=0
-    else
-        body="${body},\"${h}\""
-    fi
-done
-body="${body}]}"
+# 4–7. Запрашиваем адреса по HMAC-контракту upstream.
+insta_resolve_via_vps() {
+    local body='{"hosts":[' separator='' h sig response
+    for h in $HOSTS; do
+        body="${body}${separator}\"${h}\""
+        separator=,
+    done
+    body="${body}]}"
+    sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" -hex 2>/dev/null | awk '{print $NF}')
+    [ -n "$sig" ] || return 1
 
-# 5. HMAC-SHA256(secret, body) → hex.
-sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" -hex 2>/dev/null | awk '{print $NF}')
-if [ -z "$sig" ]; then
-    log "FAIL: openssl HMAC produced empty signature"
-    exit 1
-fi
+    # shellcheck disable=SC2086 # RELAY_RESOLVE — пара аргументов или пустая строка.
+    response=$(curl -fsS --noproxy '*' --max-time 15 $RELAY_RESOLVE -X POST "$RELAY_URL" \
+        -H "Content-Type: application/json" -H "X-Z2K-Auth: $sig" \
+        --data "$body" 2>>"$LOG") || return 1
+    printf '%s' "$response" | grep -q '"results"[[:space:]]*:[[:space:]]*{' || return 1
 
-# 6. POST to VPS.
-# shellcheck disable=SC2086 # RELAY_RESOLVE — это пара аргументов или пусто
-response=$(curl -sS --max-time 15 $RELAY_RESOLVE -X POST "$RELAY_URL" \
-    -H "Content-Type: application/json" \
-    -H "X-Z2K-Auth: $sig" \
-    --data "$body" 2>>"$LOG")
-if [ -z "$response" ]; then
-    log "FAIL: empty response from VPS"
-    exit 1
-fi
-if ! printf '%s' "$response" | grep -q '"results"'; then
-    log "FAIL: response without results: $response"
-    exit 1
-fi
-
-# 7. Parse {"results":{"host":["ip","ip"], ... }} → host<TAB>ip lines.
-# Entries are flat (one nesting level), separated by `],` — split there.
-parsed=$(printf '%s' "$response" \
-    | sed -e 's/.*"results":{//' -e 's/}}$//' \
-    | sed -e 's/\],/\n/g' -e 's/\]$//' \
-    | awk '
+    # В ответе results содержит по одному массиву IPv4-адресов на домен.
+    printf '%s' "$response" | tr -d '\r\n' \
+        | sed -e 's/.*"results"[[:space:]]*:[[:space:]]*{//' -e 's/\][[:space:]]*,/\n/g' \
+        | awk -v hosts="$HOSTS" '
+        BEGIN { n = split(hosts, names, " "); for (i=1; i<=n; i++) allowed[names[i]]=1 }
         {
             n1 = index($0, "\"")
             if (n1 == 0) next
@@ -266,17 +237,28 @@ parsed=$(printf '%s' "$response" \
             n2 = index(rest, "\"")
             if (n2 == 0) next
             host = substr(rest, 1, n2-1)
-            ips = substr(rest, n2+1)
-            gsub(/[^0-9.,]/, "", ips)
+            if (!allowed[host] || !match(rest, /\[[^]]*/)) next
+            ips = substr(rest, RSTART + 1, RLENGTH - 1)
+            gsub(/["[:space:]]/, "", ips)
             n = split(ips, arr, ",")
-            for (i=1; i<=n; i++)
-                if (arr[i] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)
+            for (i=1; i<=n; i++) {
+                if (arr[i] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) continue
+                split(arr[i], octets, ".")
+                if (octets[1] < 256 && octets[2] < 256 && octets[3] < 256 && octets[4] < 256)
                     print host "\t" arr[i]
-        }')
+            }
+        }'
+}
+
+if parsed=$(insta_resolve_via_vps) && [ -n "$parsed" ]; then
+    log "источник адресов: VPS upstream ($RELAY_IP)"
+elif [ "$INSTA_BACKEND" = openwrt ]; then
+    log "VPS upstream не вернул адреса, проверяю прямой DoH и кэш"
+    parsed=$(z2k_ow_insta_resolve_hosts $HOSTS 2>>"$LOG") || parsed=
 fi
 
 if [ -z "$parsed" ]; then
-    log "FAIL: could not parse response: $response"
+    log "FAIL: источники не вернули адреса для проверки"
     exit 1
 fi
 
@@ -478,7 +460,7 @@ for h in $HOSTS; do
         new_ips=$(printf '%s\n' "$new_ips" | head -n "${Z2K_IP_PROBE_KEEP:-2}")
     fi
     missing=$(awk -v h="$h" '$1==h && !seen[$2]++ {n++} END {print n+0}' "$probe_dir/failed")
-    # A missing VPS answer still needs one usable address to restore this name.
+    # Если резолвер не вернул адрес, для восстановления имени нужен один рабочий адрес.
     if [ -z "$new_ips" ] && [ "$missing" -eq 0 ]; then missing=1; fi
     if [ "$missing" -gt 0 ] && [ "${Z2K_IP_PROBE:-1}" = 1 ] && [ -s "$(ranges_for_host "$h")" ]; then
         candidates=$(awk -v h="$h" 'FILENAME==ARGV[1] {if ($1==h) seen[$2]=1; next}
