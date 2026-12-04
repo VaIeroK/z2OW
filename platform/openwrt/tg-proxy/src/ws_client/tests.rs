@@ -30,6 +30,7 @@ fn диагностический_wss_запрос_сохраняет_host_origi
         "worker.example",
         "/apiws?dst=149.154.167.51&dc=2&media=0",
         true,
+        true,
     )
     .unwrap();
 
@@ -37,6 +38,52 @@ fn диагностический_wss_запрос_сохраняет_host_origi
     assert_eq!(request.headers()["Host"], "worker.example");
     assert_eq!(request.headers()["Origin"], "https://web.telegram.org");
     assert_eq!(request.headers()["Sec-WebSocket-Protocol"], "binary");
+}
+
+#[test]
+fn plain_cf_ws_request_uses_ws_scheme_and_keeps_host() {
+    let request = websocket_request("kws2.pool.example", "/apiws", true, false).unwrap();
+
+    assert_eq!(request.uri().scheme_str(), Some("ws"));
+    assert_eq!(request.uri().host(), Some("kws2.pool.example"));
+    assert_eq!(request.headers()["Host"], "kws2.pool.example");
+    assert_eq!(request.headers()["Sec-WebSocket-Protocol"], "binary");
+}
+
+#[tokio::test]
+#[expect(
+    clippy::result_large_err,
+    reason = "Тип ответа задаёт callback Tungstenite"
+)]
+async fn plain_ws_upgrade_accepts_binary_protocol_without_tls() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let ws = tokio_tungstenite::accept_hdr_async(
+            tcp,
+            |request: &tungstenite::handshake::server::Request,
+             mut response: tungstenite::handshake::server::Response| {
+                assert_eq!(request.uri().path(), "/apiws");
+                assert_eq!(request.headers()["Host"], "kws2.pool.example");
+                response
+                    .headers_mut()
+                    .insert("Sec-WebSocket-Protocol", "binary".parse().unwrap());
+                Ok(response)
+            },
+        )
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(ws);
+    });
+
+    let tcp = TcpStream::connect(address).await.unwrap();
+    let request = websocket_request("kws2.pool.example", "/apiws", true, false).unwrap();
+    let (ws, response) = plain_handshake_and_upgrade(tcp, request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 101);
+    drop(ws);
+    server.await.unwrap();
 }
 
 #[test]
@@ -93,7 +140,7 @@ fn cf_ip_cooldowns_are_scoped_by_domain_and_transport_route() {
 }
 
 #[test]
-fn cf_ip_attempts_try_one_edge_when_every_edge_is_cooling() {
+fn cf_ip_attempts_skip_open_edges() {
     let cooldowns = CooldownMap::new();
     let ips = ["192.0.2.1".parse().unwrap(), "192.0.2.2".parse().unwrap()];
     for ip in ips {
@@ -105,7 +152,7 @@ fn cf_ip_attempts_try_one_edge_when_every_edge_is_cooling() {
 
     assert_eq!(
         cf_ip_attempts(&ips, 1, "kws2.edge.example", "dc2-proxy", &cooldowns),
-        [ips[1]]
+        Vec::<IpAddr>::new()
     );
 }
 
@@ -115,7 +162,8 @@ fn cf_ip_attempts_prioritize_a_recently_successful_edge_for_its_domain() {
     let route = "dc2-proxy";
     let cooldowns = CooldownMap::new();
     let ips = ["192.0.2.1".parse().unwrap(), "192.0.2.2".parse().unwrap()];
-    remember_cf_edge(domain, ips[1]);
+    let route_scope = route;
+    remember_cf_edge(&format!("{domain};{route_scope}"), ips[1]);
 
     assert_eq!(
         cf_ip_attempts(&ips, 0, domain, route, &cooldowns),
@@ -127,7 +175,7 @@ fn cf_ip_attempts_prioritize_a_recently_successful_edge_for_its_domain() {
         .unwrap()
         .lock()
         .unwrap()
-        .remove(domain);
+        .remove(&format!("{domain};{route_scope}"));
 }
 
 #[tokio::test]
@@ -147,9 +195,9 @@ async fn tls_verification_rejects_self_signed_certificates() {
             .with_single_cert(vec![cert], key)
             .unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
-        // The client is expected to abort during the TLS handshake because
-        // it doesn't trust this self-signed cert, so the accept here may
-        // legitimately fail — that's the point of the assertion below.
+        // Клиент должен прервать TLS-рукопожатие, поскольку не доверяет
+        // самоподписанному сертификату. Поэтому accept может завершиться
+        // ошибкой; именно это и проверяется ниже.
         let _ = acceptor.accept(stream).await;
     });
 
@@ -217,6 +265,7 @@ async fn диагностическое_подключение_измеряет_
         "localhost",
         "/apiws",
         true,
+        "localhost",
         address.port(),
         Duration::from_secs(2),
         &crate::outbound::OutboundConnector::direct(),
@@ -235,9 +284,9 @@ async fn диагностическое_подключение_измеряет_
 fn tls_client_configs_are_built_once_and_shared() {
     install_rustls_provider();
 
-    // Rebuilding the config per connection re-copied the ~150-entry root store
-    // and, worse, threw away the TLS session cache — so no connection could
-    // ever resume. Both configs must be the same allocation every time.
+    // Повторное создание профиля для каждого соединения копировало хранилище
+    // примерно из 150 корней и сбрасывало кэш TLS-сеансов, исключая возобновление.
+    // Оба профиля должны каждый раз ссылаться на тот же объект.
     let first = verifying_rustls_config();
     let second = verifying_rustls_config();
     assert!(Arc::ptr_eq(&first, &second));
@@ -253,12 +302,12 @@ fn websocket_buffers_are_bounded_for_many_connections() {
     assert_eq!(config.max_message_size, Some(4 * 1024 * 1024));
 }
 
-/// Regression test for TLS session resumption.
+/// Регрессионная проверка возобновления TLS-сеанса.
 ///
-/// The shared `ClientConfig` owns the session cache, so a config rebuilt per
-/// connection — as this used to be — could never resume: every handshake was a
-/// full one. Two connections through one config must produce a full handshake
-/// then a resumed one.
+/// Общий `ClientConfig` владеет кэшем сеансов. Если создавать профиль для
+/// каждого соединения отдельно, как раньше, возобновление невозможно и каждое
+/// рукопожатие будет полным. Два соединения с одним профилем должны выполнить
+/// сначала полное, затем возобновлённое рукопожатие.
 #[tokio::test]
 async fn a_second_connection_to_the_same_host_resumes_its_tls_session() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -272,7 +321,7 @@ async fn a_second_connection_to_the_same_host_resumes_its_tls_session() {
         .with_no_client_auth()
         .with_single_cert(vec![cert.clone()], key)
         .unwrap();
-    // Hand out a ticket so the client has something to resume with.
+    // Выдать билет, который клиент сможет использовать для возобновления.
     server_config.send_tls13_tickets = 1;
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
 
@@ -289,8 +338,8 @@ async fn a_second_connection_to_the_same_host_resumes_its_tls_session() {
         }
     });
 
-    // Trust the test certificate, but otherwise the same resumption defaults
-    // the shared config uses.
+    // Доверять тестовому сертификату, сохранив остальные настройки
+    // возобновления общего профиля.
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert).unwrap();
     let config = Arc::new(
@@ -305,8 +354,8 @@ async fn a_second_connection_to_the_same_host_resumes_its_tls_session() {
     for _ in 0..2 {
         let tcp = TcpStream::connect(addr).await.unwrap();
         let mut tls = connector.connect(name.clone(), tcp).await.unwrap();
-        // Read the server's greeting; the session ticket arrives with it and
-        // has to be processed before it can be reused.
+        // Прочитать приветствие сервера вместе с билетом сеанса и обработать
+        // билет до его повторного использования.
         let mut buf = [0u8; 2];
         tls.read_exact(&mut buf).await.unwrap();
         kinds.push(tls.get_ref().1.handshake_kind());
@@ -369,7 +418,7 @@ async fn фрагментированное_binary_сообщение_возвр
     server.await.unwrap();
 }
 
-// ─── Cloudflare attempt ordering ─────────────────────────────────────────────
+// ─── Порядок попыток Cloudflare ──────────────────────────────────────────────
 
 fn drain(attempts: &mut CfAttempts) -> Vec<String> {
     std::iter::from_fn(|| attempts.next_domain()).collect()
@@ -377,8 +426,8 @@ fn drain(attempts: &mut CfAttempts) -> Vec<String> {
 
 #[test]
 fn every_base_record_gets_a_second_attempt() {
-    // Regression test: deduplicating this retry away measurably pushed
-    // connections into the TCP fallback (see CfAttempts' docs).
+    // Регрессионная проверка: удаление этого повтора заметно увеличивало
+    // число соединений, переходящих на TCP fallback (см. документацию CfAttempts).
     let domains = ["a.example".to_string(), "b.example".to_string()];
     let mut attempts = CfAttempts::new(2, &domains);
 
@@ -395,9 +444,9 @@ fn every_base_record_gets_a_second_attempt() {
 
 #[test]
 fn no_dash_one_record_is_ever_attempted() {
-    // Through Cloudflare a `-1` record reaches the same origin as the base
-    // one, and the shared default domains do not define it, so every lookup
-    // was a wasted NXDOMAIN (issue #139).
+    // Через Cloudflare запись `-1` ведёт к тому же узлу, что и основная.
+    // Встроенные общие домены не содержат её, поэтому каждый поиск завершался
+    // бесполезным NXDOMAIN (issue #139).
     let domains = ["a.example".to_string(), "b.example".to_string()];
     let mut attempts = CfAttempts::new(203, &domains);
 
@@ -406,8 +455,8 @@ fn no_dash_one_record_is_ever_attempted() {
 
 #[test]
 fn a_record_that_timed_out_is_not_retried() {
-    // Retrying a record that ran out the clock just buys another full connect
-    // timeout before the fallback chain can move on.
+    // Повтор записи, у которой истёк тайм-аут, добавил бы ещё один полный
+    // тайм-аут соединения перед переходом к следующему резервному маршруту.
     let domains = ["a.example".to_string(), "b.example".to_string()];
     let mut attempts = CfAttempts::new(2, &domains);
 
@@ -541,4 +590,197 @@ fn cf_proxy_повторяет_транспортные_сбои_но_не_http_
     assert!(!should_retry_cf_domain(&WsConnectResult::DnsFailed(
         "NXDOMAIN".into()
     )));
+}
+
+#[test]
+fn cf_pool_tls_name_strips_only_the_kws_label() {
+    assert_eq!(cf_pool_tls_name("kws2.pool.example"), Some("pool.example"));
+    assert_eq!(
+        cf_pool_tls_name("kws4-1.pool.example"),
+        Some("pool.example")
+    );
+    assert_eq!(
+        cf_pool_tls_name("kws2.web.telegram.org"),
+        Some("web.telegram.org")
+    );
+    assert_eq!(cf_pool_tls_name("worker.example"), None);
+    assert_eq!(cf_pool_tls_name("pool.example"), None);
+    assert_eq!(cf_pool_tls_name("kws2"), None);
+    assert_eq!(cf_pool_tls_name("kws2."), None);
+}
+
+/// CF-прокси: TLS SNI — базовый домен зоны, HTTP Host — полный `kwsN.<zone>`.
+#[tokio::test]
+#[expect(
+    clippy::result_large_err,
+    reason = "Тип ответа задаёт callback Tungstenite"
+)]
+async fn cf_proxy_splits_tls_sni_from_http_host() {
+    install_rustls_provider();
+    let (cert, key) = test_certificate("pool.example");
+    let server_config = Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.clone()], key)
+            .unwrap(),
+    );
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert).unwrap();
+    let client_config = Arc::new(
+        rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let tls = tokio_rustls::TlsAcceptor::from(server_config)
+            .accept(tcp)
+            .await
+            .unwrap();
+        let sni = tls.get_ref().1.server_name().map(str::to_owned);
+        let _ws = tokio_tungstenite::accept_hdr_async(
+            tls,
+            move |request: &tungstenite::handshake::server::Request,
+                  mut response: tungstenite::handshake::server::Response| {
+                let host = request
+                    .headers()
+                    .get("Host")
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                if request.headers().get("Sec-WebSocket-Protocol").is_some() {
+                    response
+                        .headers_mut()
+                        .insert("Sec-WebSocket-Protocol", "binary".parse().unwrap());
+                }
+                let _ = sender.send((sni.clone(), host));
+                Ok(response)
+            },
+        )
+        .await
+        .unwrap();
+    });
+
+    let tcp = TcpStream::connect(address).await.unwrap();
+    let request = websocket_request("kws2.pool.example", "/apiws", true, true).unwrap();
+    let (_ws, response) =
+        tls_handshake_and_upgrade_with_name_and_config(tcp, request, "pool.example", client_config)
+            .await
+            .unwrap();
+    assert_eq!(response.status().as_u16(), 101);
+
+    let (sni, host) = receiver.await.unwrap();
+    assert_eq!(
+        sni.as_deref(),
+        Some("pool.example"),
+        "TLS SNI должен быть базовым доменом зоны"
+    );
+    assert_eq!(
+        host.as_deref(),
+        Some("kws2.pool.example"),
+        "HTTP Host должен остаться полным именем DC"
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+#[allow(clippy::result_large_err)]
+async fn auto_сохраняет_ws_когда_tls_отклоняет_sni() {
+    install_rustls_provider();
+    let plain_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tls_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain_addr = plain_listener.local_addr().unwrap();
+    let tls_addr = tls_listener.local_addr().unwrap();
+    let (tls_seen, wait_tls) = tokio::sync::oneshot::channel();
+    let tls_server = tokio::spawn(async move {
+        let (tcp, _) = tls_listener.accept().await.unwrap();
+        let hello = tokio_rustls::LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp)
+            .await
+            .unwrap();
+        assert_eq!(
+            hello.client_hello().server_name(),
+            Some("kws2.blocked.example")
+        );
+        let groups = hello.client_hello().named_groups().unwrap();
+        assert!(groups.contains(&rustls::NamedGroup::X25519));
+        assert!(!groups.contains(&rustls::NamedGroup::X25519MLKEM768));
+        drop(hello);
+    });
+    let plain_server = tokio::spawn(async move {
+        let (tcp, _) = plain_listener.accept().await.unwrap();
+        wait_tls.await.unwrap();
+        let _ws = tokio_tungstenite::accept_hdr_async(
+            tcp,
+            |request: &tungstenite::handshake::server::Request, response| {
+                assert_eq!(request.uri().path(), "/apiws");
+                assert_eq!(
+                    request.uri().query(),
+                    Some("dst=149.154.167.51&dc=2&media=1")
+                );
+                assert!(!request.headers().contains_key("Sec-WebSocket-Protocol"));
+                Ok(response)
+            },
+        )
+        .await
+        .unwrap();
+    });
+    let path = cf_worker_path("149.154.167.51", 2, true);
+    let host = "kws2.blocked.example";
+    let plain = async {
+        let tcp = TcpStream::connect(plain_addr).await.unwrap();
+        let request = websocket_request(host, &path, false, false).unwrap();
+        let (ws, _) = plain_handshake_and_upgrade(tcp, request).await.unwrap();
+        WsConnectResult::Connected(ws)
+    };
+    let tls = async {
+        let tcp = TcpStream::connect(tls_addr).await.unwrap();
+        let request = websocket_request(host, &path, false, true).unwrap();
+        let result = tls_handshake_and_upgrade_with_name(tcp, request, host).await;
+        assert!(matches!(result, Err(WsUpgradeError::Tls)));
+        tls_seen.send(()).unwrap();
+        WsConnectResult::Failed("TLS SNI отклонён".into())
+    };
+    let ws = tokio::time::timeout(
+        Duration::from_secs(2),
+        race_cf_transports(plain, tls, Duration::from_millis(1)),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(ws, WsConnectResult::Connected(_)));
+    tls_server.await.unwrap();
+    plain_server.await.unwrap();
+}
+
+#[test]
+fn сбой_mtproto_не_отключает_другой_транспорт_и_другой_тип_трафика() {
+    let host = "edge-recovery.example";
+    let dst = "149.154.167.51";
+    let chat = cf_worker_scope(2, false, dst);
+    let media = cf_worker_scope(2, true, dst);
+    let plain: SocketAddr = "192.0.2.71:80".parse().unwrap();
+    let tls: SocketAddr = "192.0.2.71:443".parse().unwrap();
+    let key = (plain.ip(), host.to_owned(), format!("{chat};tls=0"));
+    let cooldown = Duration::from_secs(30);
+    fail_cf_ws(host, &chat, plain, cooldown);
+    assert!(CF_EDGE_MTPROTO_FAIL.active(&key));
+    assert!(!CF_EDGE_MTPROTO_FAIL.active(&(tls.ip(), host.to_owned(), format!("{chat};tls=1"))));
+    assert!(!CF_EDGE_MTPROTO_FAIL.active(&(plain.ip(), host.to_owned(), format!("{media};tls=0"))));
+    confirm_cf_ws(host, &chat, plain);
+    assert!(!CF_EDGE_MTPROTO_FAIL.active(&key));
+    assert_eq!(
+        preferred_cf_edge(&format!("{host};{chat};tls=0")),
+        Some(plain.ip())
+    );
+}
+
+#[test]
+fn extending_cooldown_keeps_its_existing_deadline_when_the_new_pause_is_shorter() {
+    let map = CooldownMap::new();
+    map.extend("worker", Duration::from_secs(3_600));
+    let first = map.entries.lock().unwrap().as_ref().unwrap()["worker"].until;
+    map.extend("worker", Duration::from_secs(60));
+    let second = map.entries.lock().unwrap().as_ref().unwrap()["worker"].until;
+    assert_eq!(first, second);
 }

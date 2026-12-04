@@ -27,7 +27,9 @@ fn generic_proxy_arguments_are_rejected_by_the_transparent_configuration() {
 
 #[test]
 fn help_exposes_only_the_openwrt_listener_and_connection_controls() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tg-ws-proxy"))
+    let binary = std::env::var_os("Z2OW_TEST_TG_BINARY")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_tg-ws-proxy").into());
+    let output = std::process::Command::new(binary)
         .arg("--help")
         .output()
         .expect("tg-ws-proxy help should start");

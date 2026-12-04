@@ -1,13 +1,13 @@
-//! Fetches and deobfuscates the default Cloudflare-proxy domain list from
-//! the upstream repository.
+//! Загружает из исходного репозитория и расшифровывает стандартный список
+//! доменов Cloudflare proxy.
 //!
-//! The upstream repository maintains an obfuscated list of CF proxy domains.
-//! Each entry uses a simple Caesar cipher: every alphabetic character in the
-//! domain prefix is shifted **forward** by `n` (the total number of alphabetic
-//! characters in that prefix), and the real `.co.uk` suffix is replaced with
-//! `.com`.  Deobfuscation reverses the shift and restores the original suffix.
+//! Исходный репозиторий хранит обфусцированный список доменов CF proxy.
+//! Для каждой записи используется простой шифр Цезаря: каждая буква префикса
+//! домена сдвинута **вперёд** на `n` позиций, где `n` — число букв в префиксе;
+//! окончание `.co.uk` заменено на `.com`. Расшифровка отменяет сдвиг и
+//! восстанавливает исходное окончание.
 //!
-//! Reference Python implementation:
+//! Эталонная реализация на Python:
 //!   <https://github.com/Flowseal/tg-ws-proxy/blob/main/proxy/config.py#L36>
 
 pub(crate) mod http;
@@ -20,13 +20,13 @@ use http::https_get;
 const DOMAINS_URL_HOST: &str = "raw.githubusercontent.com";
 const DOMAINS_URL_PATH: &str = "/Flowseal/tg-ws-proxy/refs/heads/main/.github/cfproxy-domains.txt";
 
-/// The real TLD suffix that the encoded `.com` maps back to.
+/// Исходное доменное окончание, которому соответствует закодированное `.com`.
 const REAL_SUFFIX: &str = ".co.uk";
 pub(crate) const MIN_VALID_DOMAINS: usize = 3;
 
-/// Embedded fallback list (obfuscated) used when the GitHub fetch fails.
+/// Встроенный запасной список (обфусцированный), используемый при сбое загрузки с GitHub.
 ///
-/// Kept in sync with the `_CFPROXY_ENC` constant in the Python reference.
+/// Синхронизирован с константой `_CFPROXY_ENC` в эталонной реализации на Python.
 static FALLBACK_ENCODED: &[&str] = &[
     "virkgj.com",
     "vmmzovy.com",
@@ -50,14 +50,14 @@ static FALLBACK_ENCODED: &[&str] = &[
     "zaftuzsftqdq.com",
 ];
 
-/// Deobfuscate a single encoded domain.
+/// Расшифровать один закодированный домен.
 ///
-/// Algorithm (mirrors `_dd()` in the Python reference):
-///  1. Require a `.com` suffix; return `None` if absent.
-///  2. Count the alphabetic characters in the prefix -> `n`.
-///  3. Shift each alphabetic character **backward** by `n` (mod 26),
-///     preserving case; leave non-alpha characters unchanged.
-///  4. Append `.co.uk` in place of `.com`.
+/// Алгоритм повторяет `_dd()` из эталонной реализации на Python:
+///  1. Требовать окончание `.com`; если его нет — вернуть `None`.
+///  2. Посчитать буквы в префиксе и получить `n`.
+///  3. Сдвинуть каждую букву **назад** на `n` позиций по модулю 26,
+///     сохранив регистр; остальные символы оставить без изменений.
+///  4. Заменить `.com` на `.co.uk`.
 pub fn deobfuscate(s: &str) -> Option<String> {
     let prefix = s.strip_suffix(".com")?;
     let n = prefix.chars().filter(|c| c.is_ascii_alphabetic()).count() as i32;
@@ -78,24 +78,50 @@ pub fn deobfuscate(s: &str) -> Option<String> {
     Some(format!("{}{}", decoded, REAL_SUFFIX))
 }
 
-/// Parse a plain-text domain list (one domain per line; `#` comments ignored).
-/// Each line is deobfuscated before being included.
+/// C `tg_cf_domain_pool_parse_remote`: 64 КиБ, без NUL, до 32 уникальных.
+pub fn parse_remote_domains(text: &str) -> Result<Vec<String>, String> {
+    if text.len() > 64 * 1024 || text.as_bytes().contains(&0) {
+        return Err("список CF-доменов слишком большой или содержит NUL".to_string());
+    }
+    let mut domains: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in text.split('\n') {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some(decoded) = deobfuscate(trimmed) else {
+            continue;
+        };
+        let Some(normalized) = normalize_domain(&decoded) else {
+            continue;
+        };
+        if seen.insert(normalized.clone()) && domains.len() < 32 {
+            domains.push(normalized);
+        }
+    }
+    Ok(domains)
+}
+
+/// Разобрать текстовый список доменов без возврата ошибки (unit-тесты).
+#[cfg(test)]
 fn parse_domain_list(text: &str) -> Vec<String> {
-    let domains: Vec<String> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter_map(deobfuscate)
-        .collect();
-    normalize_domain_pool(&domains)
+    parse_remote_domains(text).unwrap_or_default()
+}
+
+/// C `normalize_domain`: lower-case, обрезать точки, проверить labels/TLD.
+pub(crate) fn normalize_domain(domain: &str) -> Option<String> {
+    let lowered = domain.trim().to_ascii_lowercase();
+    let trimmed = lowered.trim_end_matches('.');
+    valid_domain(trimmed).then(|| trimmed.to_string())
 }
 
 pub(crate) fn normalize_domain_pool(domains: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     domains
         .iter()
-        .map(|domain| domain.trim().to_ascii_lowercase())
-        .filter(|domain| valid_domain(domain) && seen.insert(domain.clone()))
+        .filter_map(|domain| normalize_domain(domain))
+        .filter(|domain| seen.insert(domain.clone()))
         .collect()
 }
 
@@ -128,19 +154,19 @@ pub(crate) fn fallback_domains() -> Vec<String> {
         .collect()
 }
 
-/// Fetch the default CF-proxy domain list using a direct outbound connection.
+/// Загрузить стандартный список доменов CF proxy через прямое исходящее соединение.
 ///
-/// This preserves the original public API. The proxy binary uses
-/// [`fetch_default_domains_with_outbound`] so the fetch can honor outbound
-/// proxy configuration.
+/// Эта функция сохраняет исходный публичный интерфейс. Исполняемый файл прокси
+/// использует [`fetch_default_domains_with_outbound`], чтобы учитывать настройки
+/// исходящих соединений.
 pub async fn fetch_default_domains() -> Vec<String> {
     let outbound = OutboundConnector::direct();
     fetch_default_domains_with_outbound(&outbound).await
 }
 
-/// Fetch the default CF-proxy domain list through the supplied outbound
-/// connector, deobfuscate it, and return the decoded domains. Falls back to
-/// the embedded list on any error.
+/// Загрузить стандартный список доменов CF proxy через заданный исходящий
+/// адаптер, расшифровать его и вернуть домены. При любой ошибке использовать
+/// встроенный список.
 pub async fn fetch_default_domains_with_outbound(outbound: &OutboundConnector) -> Vec<String> {
     match fetch_flowseal_domains_with_outbound(outbound).await {
         Ok(domains) => domains,
@@ -158,7 +184,7 @@ pub(crate) async fn fetch_flowseal_domains_with_outbound(
     outbound: &OutboundConnector,
 ) -> Result<Vec<String>, String> {
     let body = https_get(DOMAINS_URL_HOST, DOMAINS_URL_PATH, outbound).await?;
-    let domains = parse_domain_list(&body);
+    let domains = parse_remote_domains(&body)?;
     if domains.len() < MIN_VALID_DOMAINS {
         return Err(format!(
             "список Flowseal содержит только {} корректных доменов; требуется не меньше {MIN_VALID_DOMAINS}",

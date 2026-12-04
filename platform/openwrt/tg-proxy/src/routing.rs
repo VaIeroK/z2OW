@@ -4,20 +4,22 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tokio::time::{Instant, timeout_at};
 use tracing::{debug, info, warn};
 
 use crate::cf_domain_pool::CfDomainPool;
+use crate::config::CfTransportMode;
 use crate::config::{Config, WsRoutingPolicy};
 use crate::runtime::Runtime;
 use crate::stats::{ConnectionTelemetry, RouteAttemptGuard};
 use crate::ws_client::{
-    CfDialOpts, CooldownMap, ProbeSet, TgWsStream, WsAttempt, WsConnectResult,
+    CfDialOpts, CooldownMap, ProbeGuard, ProbeSet, TgWsStream, WsAttempt, WsConnectResult,
     connect_cf_domain_with_outbound_opts, connect_cf_worker_ws_for_dc_with_outbound_opts,
     connect_ws_for_dc_with_outbound, media_tag, race_ws_candidates as race_candidates,
 };
-// ─── Failure cooldowns ───────────────────────────────────────────────────────
+// ─── Пауза после ошибок ──────────────────────────────────────────────────────
 
 type DirectRouteKey = (u32, bool, String);
 type WorkerRouteKey = (u32, bool, String, String);
@@ -35,6 +37,7 @@ enum RouteClass {
 struct RouteLatencySample {
     micros: u64,
     measured_at: std::time::Instant,
+    success: u16,
 }
 
 #[derive(Default)]
@@ -59,11 +62,28 @@ static ROUTE_LATENCIES: LazyLock<Mutex<HashMap<DirectRouteKey, RouteLatencyState
 fn update_route_latency(
     route_key: &DirectRouteKey,
     route_class: RouteClass,
-    latency: Duration,
+    latency: Option<Duration>,
 ) -> Option<bool> {
     let now = std::time::Instant::now();
-    let mut measurements = ROUTE_LATENCIES.lock().expect("route latency lock poisoned");
+    let mut measurements = ROUTE_LATENCIES
+        .lock()
+        .expect("повреждена блокировка задержек маршрутов");
     measurements.retain(|_, state| state.is_recent(now));
+    if measurements.len() >= 512
+        && !measurements.contains_key(route_key)
+        && let Some(oldest) = measurements
+            .iter()
+            .min_by_key(|(_, state)| {
+                [state.direct, state.cloudflare]
+                    .into_iter()
+                    .flatten()
+                    .map(|sample| sample.measured_at)
+                    .max()
+            })
+            .map(|(key, _)| key.clone())
+    {
+        measurements.remove(&oldest);
+    }
     let state = measurements.entry(route_key.clone()).or_default();
     if state
         .direct
@@ -81,27 +101,51 @@ fn update_route_latency(
         RouteClass::Direct => &mut state.direct,
         RouteClass::Cloudflare => &mut state.cloudflare,
     };
-    let measured_micros = latency.as_micros().min(u128::from(u64::MAX)) as u64;
-    let smoothed_micros = slot
-        .filter(|sample| now.duration_since(sample.measured_at) <= ROUTE_LATENCY_TTL)
-        .map_or(measured_micros, |previous| {
-            ((u128::from(previous.micros) * 3 + u128::from(measured_micros)) / 4) as u64
-        });
+    let previous = *slot;
+    let previous_success = previous.map_or(1024, |sample| sample.success);
+    let observation = if latency.is_some() { 1024 } else { 0 };
+    let micros = match (previous, latency) {
+        (Some(sample), Some(latency)) if sample.micros > 0 => {
+            (sample.micros.saturating_mul(3) + latency.as_micros() as u64) / 4
+        }
+        (_, Some(latency)) => latency.as_micros() as u64,
+        (Some(sample), None) => sample.micros,
+        (None, None) => 0,
+    };
     *slot = Some(RouteLatencySample {
-        micros: smoothed_micros,
+        micros,
         measured_at: now,
+        success: (previous_success * 3 + observation) / 4,
     });
 
     match (state.direct, state.cloudflare) {
-        (Some(direct), Some(cloudflare)) => Some(cloudflare.micros < direct.micros),
+        (Some(direct), Some(cloudflare)) if direct.micros > 0 && cloudflare.micros > 0 => Some(
+            cloudflare.micros * u64::from(direct.success.max(1))
+                < direct.micros * u64::from(cloudflare.success.max(1)),
+        ),
         _ => None,
     }
+}
+
+enum RecoveryProbe {
+    Direct {
+        _permit: ProbeGuard<'static, DirectRouteKey>,
+    },
+    Worker {
+        _permit: ProbeGuard<'static, WorkerRouteKey>,
+    },
+    Proxy {
+        _route: Option<ProbeGuard<'static, DirectRouteKey>>,
+        _endpoint: Option<ProbeGuard<'static, CfProxyRouteKey>>,
+    },
 }
 
 #[derive(Clone)]
 pub(crate) struct RouteFeedback {
     direct_key: DirectRouteKey,
     kind: RouteFeedbackKind,
+    edge: Option<(String, SocketAddr)>,
+    probe: Option<Arc<Mutex<Option<RecoveryProbe>>>>,
 }
 
 #[derive(Clone)]
@@ -127,10 +171,12 @@ impl RouteFeedback {
         Self {
             direct_key: direct_route_key(dc, is_media, target_ip),
             kind: RouteFeedbackKind::Direct { cooldown },
+            edge: None,
+            probe: None,
         }
     }
 
-    fn cf_worker(
+    pub(crate) fn cf_worker(
         dc: u32,
         is_media: bool,
         target_ip: &str,
@@ -139,6 +185,8 @@ impl RouteFeedback {
     ) -> Self {
         Self {
             direct_key: direct_route_key(dc, is_media, target_ip),
+            edge: None,
+            probe: None,
             kind: RouteFeedbackKind::CfWorker {
                 route_key: (
                     dc,
@@ -151,7 +199,7 @@ impl RouteFeedback {
         }
     }
 
-    fn cf_proxy(
+    pub(crate) fn cf_proxy(
         dc: u32,
         is_media: bool,
         target_ip: String,
@@ -161,6 +209,8 @@ impl RouteFeedback {
     ) -> Self {
         Self {
             direct_key: direct_route_key(dc, is_media, &target_ip),
+            edge: None,
+            probe: None,
             kind: RouteFeedbackKind::CfProxy {
                 route_key: (dc, is_media, target_ip, domain.clone()),
                 dc,
@@ -170,33 +220,96 @@ impl RouteFeedback {
             },
         }
     }
+
+    fn with_probe(mut self, probe: Option<RecoveryProbe>) -> Self {
+        self.probe = probe.map(|probe| Arc::new(Mutex::new(Some(probe))));
+        self
+    }
+
+    fn release_probe(&self) {
+        if let Some(probe) = &self.probe {
+            probe.lock().unwrap().take();
+        }
+    }
+
+    pub(crate) fn with_edge(mut self, host: String, ws: &TgWsStream) -> Self {
+        if let Some(peer) = crate::ws_client::ws_peer(ws) {
+            self.edge = Some((host, peer));
+        }
+        self
+    }
+
+    pub(crate) fn with_peer(mut self, host: String, peer: SocketAddr) -> Self {
+        self.edge = Some((host, peer));
+        self
+    }
+
+    fn edge_scope(&self) -> String {
+        let (dc, media, dst) = &self.direct_key;
+        match self.kind {
+            RouteFeedbackKind::CfWorker { .. } => {
+                crate::ws_client::cf_worker_scope(*dc, *media, dst)
+            }
+            _ => crate::ws_client::cf_proxy_scope(*dc, *media),
+        }
+    }
+
+    pub(crate) fn edge(&self) -> Option<(&str, SocketAddr)> {
+        self.edge
+            .as_ref()
+            .map(|(host, peer)| (host.as_str(), *peer))
+    }
 }
 
+#[cfg(test)]
 pub(crate) fn record_mtproto_response(feedback: &RouteFeedback, latency: Duration) {
+    record_mtproto_response_with_client_latency(
+        feedback,
+        latency,
+        latency.as_micros().min(u128::from(u64::MAX)) as u64,
+    );
+}
+
+pub(crate) fn record_mtproto_response_with_client_latency(
+    feedback: &RouteFeedback,
+    latency: Duration,
+    client_latency_us: u64,
+) {
+    confirm_route(feedback, latency);
+
+    let transport = match &feedback.kind {
+        RouteFeedbackKind::Direct { .. } => "direct-wss",
+        RouteFeedbackKind::CfWorker { .. } => "cf-worker",
+        RouteFeedbackKind::CfProxy { .. } => "cf-proxy",
+    };
+    crate::stats::global().record_mtproto_response_with_client_latency(
+        feedback.direct_key.0,
+        transport,
+        latency,
+        client_latency_us,
+    );
+}
+
+pub(crate) fn confirm_route(feedback: &RouteFeedback, latency: Duration) {
     let route_class = match &feedback.kind {
         RouteFeedbackKind::Direct { .. } => RouteClass::Direct,
         RouteFeedbackKind::CfWorker { .. } | RouteFeedbackKind::CfProxy { .. } => {
             RouteClass::Cloudflare
         }
     };
-    let cf_is_faster = update_route_latency(&feedback.direct_key, route_class, latency);
-    let (transport, worker_domain) = match &feedback.kind {
-        RouteFeedbackKind::Direct { .. } => ("direct-wss", None),
-        RouteFeedbackKind::CfWorker { route_key, .. } => ("cf-worker", Some(route_key.3.as_str())),
-        RouteFeedbackKind::CfProxy { route_key, .. } => ("cf-proxy", Some(route_key.3.as_str())),
-    };
-    crate::stats::global().record_mtproto_response(feedback.direct_key.0, transport, latency);
-    if let Some(domain) = worker_domain {
-        crate::stats::global().record_worker_success(domain);
+    let cf_is_faster = update_route_latency(&feedback.direct_key, route_class, Some(latency));
+    if let Some((host, peer)) = feedback.edge() {
+        crate::ws_client::confirm_cf_ws(host, &feedback.edge_scope(), peer);
     }
-
     match &feedback.kind {
         RouteFeedbackKind::Direct { .. } => {
             WS_FAIL.clear(&feedback.direct_key);
+            WS_PROBE_WAIT.clear(&feedback.direct_key);
             IP_FAIL.clear(&feedback.direct_key);
         }
         RouteFeedbackKind::CfWorker { route_key, .. } => {
             CF_WORKER_FAIL.clear(route_key);
+            crate::stats::global().record_worker_success(&route_key.3);
         }
         RouteFeedbackKind::CfProxy {
             route_key,
@@ -207,47 +320,82 @@ pub(crate) fn record_mtproto_response(feedback: &RouteFeedback, latency: Duratio
         } => {
             CF_PROXY_FAIL.clear(route_key);
             CF_PROXY_503_FAIL.clear(route_key);
+            CF_PROXY_ROUTE_FAIL.clear(&feedback.direct_key);
             pool.mark_available(domain);
             let domains = pool.snapshot();
-            remember_cf_proxy_success(*dc, &domains.domains, domain);
+            remember_cf_proxy_success((*dc, feedback.direct_key.1), &domains.domains, domain);
         }
     }
 
-    if matches!(route_class, RouteClass::Cloudflare) && cf_is_faster != Some(false) {
+    if cf_is_faster.unwrap_or(matches!(route_class, RouteClass::Cloudflare)) {
         PREFERRED_CF.set(feedback.direct_key.clone(), CF_PREFERENCE_TTL);
     } else {
         PREFERRED_CF.clear(&feedback.direct_key);
     }
+    feedback.release_probe();
 }
 
 pub(crate) fn record_mtproto_failure(feedback: &RouteFeedback) {
+    let class = match &feedback.kind {
+        RouteFeedbackKind::Direct { .. } => RouteClass::Direct,
+        _ => RouteClass::Cloudflare,
+    };
+    update_route_latency(&feedback.direct_key, class, None);
     let worker_domain = match &feedback.kind {
         RouteFeedbackKind::CfWorker { route_key, .. } => Some(route_key.3.as_str()),
         _ => None,
     };
     crate::stats::global().record_mtproto_failure("mtproto");
+    let transport = match &feedback.kind {
+        RouteFeedbackKind::Direct { .. } => "direct_wss",
+        RouteFeedbackKind::CfWorker { .. } => "cloudflare_worker",
+        RouteFeedbackKind::CfProxy { .. } => "cloudflare_proxy",
+    };
+    crate::stats::global().record_route_failure(
+        feedback.direct_key.0,
+        feedback.direct_key.1,
+        transport,
+        5,
+    );
     if let Some(domain) = worker_domain {
         crate::stats::global().record_worker_failure(domain, "не получен MTProto-ответ");
     }
+    reject_route(feedback, true);
+}
+
+pub(crate) fn reject_route(feedback: &RouteFeedback, clear_preference: bool) {
+    if clear_preference {
+        PREFERRED_CF.clear(&feedback.direct_key);
+    }
+    if let Some((host, peer)) = feedback.edge() {
+        let cooldown = match &feedback.kind {
+            RouteFeedbackKind::CfWorker { cooldown, .. }
+            | RouteFeedbackKind::CfProxy { cooldown, .. } => *cooldown,
+            RouteFeedbackKind::Direct { .. } => {
+                unreachable!("Edge используется только для Cloudflare")
+            }
+        };
+        crate::ws_client::fail_cf_ws(host, &feedback.edge_scope(), peer, cooldown);
+    }
     match &feedback.kind {
         RouteFeedbackKind::Direct { cooldown } => {
-            WS_FAIL.set(feedback.direct_key.clone(), *cooldown);
+            WS_FAIL.fail(feedback.direct_key.clone(), *cooldown);
         }
         RouteFeedbackKind::CfWorker {
             route_key,
             cooldown,
         } => {
-            CF_WORKER_FAIL.set(route_key.clone(), *cooldown);
+            CF_WORKER_FAIL.fail(route_key.clone(), *cooldown);
         }
         RouteFeedbackKind::CfProxy {
             route_key,
             cooldown,
             ..
         } => {
-            CF_PROXY_FAIL.set(route_key.clone(), *cooldown);
+            CF_PROXY_FAIL.fail(route_key.clone(), *cooldown);
         }
     }
-    PREFERRED_CF.clear(&feedback.direct_key);
+    feedback.release_probe();
 }
 
 pub(crate) fn record_tcp_connect_success(dc: u32, is_media: bool, target_ip: &str) {
@@ -270,6 +418,7 @@ static WS_PROBE_WAIT: CooldownMap<DirectRouteKey> = CooldownMap::new();
 static ACTIVE_DIRECT_PROBES: ProbeSet<DirectRouteKey> = ProbeSet::new();
 /// Ошибка Worker относится к конкретному DC, media hint, IP и домену Worker.
 static CF_WORKER_FAIL: CooldownMap<WorkerRouteKey> = CooldownMap::new();
+static CF_WORKER_DOMAIN_FAIL: CooldownMap<String> = CooldownMap::new();
 static ACTIVE_CF_WORKER_PROBES: ProbeSet<WorkerRouteKey> = ProbeSet::new();
 /// Ошибка CF proxy относится к конкретному DC, media hint, IP и домену.
 static CF_PROXY_FAIL: CooldownMap<CfProxyRouteKey> = CooldownMap::new();
@@ -278,10 +427,24 @@ static ACTIVE_CF_PROXY_PROBES: ProbeSet<CfProxyRouteKey> = ProbeSet::new();
 static CF_PROXY_ROUTE_FAIL: CooldownMap<DirectRouteKey> = CooldownMap::new();
 static ACTIVE_CF_PROXY_ROUTE_PROBES: ProbeSet<DirectRouteKey> = ProbeSet::new();
 const CF_PROXY_503_COOLDOWN: Duration = Duration::from_secs(15);
+const CF_ROUTE_NOT_FOUND_COOLDOWN: Duration = Duration::from_secs(15);
 /// Недавно победивший в hedge CF маршрут временно выбирается первым.
 static PREFERRED_CF: CooldownMap<DirectRouteKey> = CooldownMap::new();
 static ACTIVE_HEDGES: AtomicUsize = AtomicUsize::new(0);
-static HEDGE_AVAILABLE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+#[cfg(target_os = "linux")]
+pub(crate) fn network_changed() {
+    WS_FAIL.clear_all();
+    IP_FAIL.clear_all();
+    WS_PROBE_WAIT.clear_all();
+    CF_WORKER_FAIL.clear_all();
+    CF_PROXY_FAIL.clear_all();
+    CF_PROXY_503_FAIL.clear_all();
+    CF_PROXY_ROUTE_FAIL.clear_all();
+    PREFERRED_CF.clear_all();
+    ROUTE_LATENCIES.lock().unwrap().clear();
+    crate::ws_client::network_changed();
+}
 
 fn direct_route_key(dc: u32, is_media: bool, ip: &str) -> DirectRouteKey {
     (dc, is_media, ip.to_string())
@@ -290,6 +453,8 @@ fn direct_route_key(dc: u32, is_media: bool, ip: &str) -> DirectRouteKey {
 struct HedgePermit;
 
 impl HedgePermit {
+    // `try_update` is newer than the workspace's pinned Rust 1.98 toolchain.
+    #[allow(deprecated)]
     fn try_acquire(limit: usize) -> Option<Self> {
         if limit == 0 {
             return None;
@@ -300,18 +465,6 @@ impl HedgePermit {
             })
             .ok()
             .map(|_| Self)
-    }
-
-    async fn acquire(limit: usize) -> Self {
-        loop {
-            let notified = HEDGE_AVAILABLE.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if let Some(permit) = Self::try_acquire(limit) {
-                return permit;
-            }
-            notified.await;
-        }
     }
 }
 
@@ -328,27 +481,27 @@ fn should_hedge_direct_recovery(
 impl Drop for HedgePermit {
     fn drop(&mut self) {
         ACTIVE_HEDGES.fetch_sub(1, Ordering::AcqRel);
-        HEDGE_AVAILABLE.notify_one();
     }
 }
 
-// ─── Cloudflare domain balancing ─────────────────────────────────────────────
+// ─── Балансировка доменов Cloudflare ─────────────────────────────────────────
 
-/// Round-robin counter for CF domain balancing (`--cf-balance`).
+/// Счётчик циклического выбора домена CF (`--cf-balance`).
 static CF_BALANCE_COUNTER: AtomicUsize = AtomicUsize::new(0);
-/// Round-robin counter for CF Worker domain balancing (`--cf-balance`).
+/// Счётчик циклического выбора домена CF Worker (`--cf-balance`).
 static CF_WORKER_BALANCE_COUNTER: AtomicUsize = AtomicUsize::new(0);
-static CF_PROXY_STICKY: LazyLock<Mutex<HashMap<u32, String>>> =
+static CF_PROXY_STICKY: LazyLock<Mutex<HashMap<(u32, bool), String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-static CF_PROXY_OFFSET: LazyLock<Mutex<HashMap<u32, usize>>> =
+static CF_PROXY_OFFSET: LazyLock<Mutex<HashMap<(u32, bool), usize>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-static CF_PROXY_DIALS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+static CF_DIALS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 const CF_PROXY_HEDGE_DELAY: Duration = Duration::from_millis(125);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CfFailureAction {
     RateLimited,
     ServiceUnavailable,
+    RouteNotFound,
     RouteCooldown,
     Rotate,
 }
@@ -363,13 +516,35 @@ fn cf_failure_action(result: &WsConnectResult) -> CfFailureAction {
     match result {
         WsConnectResult::HttpStatus(429) => CfFailureAction::RateLimited,
         WsConnectResult::HttpStatus(503) => CfFailureAction::ServiceUnavailable,
+        WsConnectResult::HttpStatus(404) => CfFailureAction::RouteNotFound,
         WsConnectResult::HttpStatus(_) | WsConnectResult::Redirect(_) => CfFailureAction::Rotate,
-        WsConnectResult::Connected(_) => CfFailureAction::Rotate,
+        WsConnectResult::Connected(_) | WsConnectResult::Cooling => CfFailureAction::Rotate,
         WsConnectResult::Failed(_)
         | WsConnectResult::DnsFailed(_)
         | WsConnectResult::ConnectTimedOut(_)
         | WsConnectResult::TimedOut => CfFailureAction::RouteCooldown,
     }
+}
+
+fn worker_domain_cooldown(result: &WsConnectResult, since_epoch: Duration) -> Option<Duration> {
+    match result {
+        WsConnectResult::HttpStatus(429) => {
+            const DAY_SECONDS: u64 = 24 * 60 * 60;
+            Some(Duration::from_secs(
+                DAY_SECONDS - since_epoch.as_secs() % DAY_SECONDS,
+            ))
+        }
+        WsConnectResult::HttpStatus(500..=599)
+        | WsConnectResult::DnsFailed(_)
+        | WsConnectResult::Failed(_)
+        | WsConnectResult::ConnectTimedOut(_)
+        | WsConnectResult::TimedOut => Some(Duration::from_secs(60)),
+        _ => None,
+    }
+}
+
+pub(crate) fn worker_domain_cooling(domain: &str) -> bool {
+    CF_WORKER_DOMAIN_FAIL.active(domain)
 }
 
 fn should_stop_cf_proxy_race(failures: &[(String, CfCandidateFailure)]) -> bool {
@@ -387,15 +562,11 @@ fn should_stop_cf_proxy_race(failures: &[(String, CfCandidateFailure)]) -> bool 
         == 2
 }
 
-fn cf_proxy_domain_order(domains: &[String], dc: u32, balance: bool) -> Vec<String> {
+fn cf_proxy_domain_order(domains: &[String], route: (u32, bool), balance: bool) -> Vec<String> {
     if domains.is_empty() {
         return Vec::new();
     }
-    let sticky = CF_PROXY_STICKY
-        .lock()
-        .expect("CF sticky lock poisoned")
-        .get(&dc)
-        .cloned();
+    let sticky = confirmed_cf_proxy_domain(route);
     let first = if let Some(sticky) = sticky.as_ref()
         && let Some(index) = domains.iter().position(|domain| domain == sticky)
     {
@@ -405,37 +576,47 @@ fn cf_proxy_domain_order(domains: &[String], dc: u32, balance: bool) -> Vec<Stri
     } else {
         *CF_PROXY_OFFSET
             .lock()
-            .expect("CF offset lock poisoned")
-            .entry(dc)
+            .expect("повреждена блокировка смещения доменов Cloudflare")
+            .entry(route)
             .or_insert(0)
             % domains.len()
     };
     domain_order(domains, first).map(str::to_owned).collect()
 }
 
-fn remember_cf_proxy_success(dc: u32, domains: &[String], domain: &str) {
+fn confirmed_cf_proxy_domain(route: (u32, bool)) -> Option<String> {
     CF_PROXY_STICKY
         .lock()
-        .expect("CF sticky lock poisoned")
-        .insert(dc, domain.to_string());
+        .expect("повреждена блокировка закреплённых доменов Cloudflare")
+        .get(&route)
+        .cloned()
+}
+
+fn remember_cf_proxy_success(route: (u32, bool), domains: &[String], domain: &str) {
+    CF_PROXY_STICKY
+        .lock()
+        .expect("повреждена блокировка закреплённых доменов Cloudflare")
+        .insert(route, domain.to_string());
     if let Some(index) = domains.iter().position(|candidate| candidate == domain) {
         CF_PROXY_OFFSET
             .lock()
-            .expect("CF offset lock poisoned")
-            .insert(dc, index);
+            .expect("повреждена блокировка смещения доменов Cloudflare")
+            .insert(route, index);
     }
 }
 
-fn advance_cf_proxy_domain(dc: u32, domains: &[String], failed: usize) {
+fn advance_cf_proxy_domain(route: (u32, bool), domains: &[String], failed: usize) {
     if domains.is_empty() {
         return;
     }
     CF_PROXY_STICKY
         .lock()
-        .expect("CF sticky lock poisoned")
-        .remove(&dc);
-    let mut offsets = CF_PROXY_OFFSET.lock().expect("CF offset lock poisoned");
-    let offset = offsets.entry(dc).or_insert(0);
+        .expect("повреждена блокировка закреплённых доменов Cloudflare")
+        .remove(&route);
+    let mut offsets = CF_PROXY_OFFSET
+        .lock()
+        .expect("повреждена блокировка смещения доменов Cloudflare");
+    let offset = offsets.entry(route).or_insert(0);
     let step = if failed >= domains.len() {
         1
     } else {
@@ -482,27 +663,25 @@ impl Timeouts {
         }
     }
 }
-// ─── Routing ─────────────────────────────────────────────────────────────────
+// ─── Маршрутизация ───────────────────────────────────────────────────────────
 
-/// How the client's byte stream has to be cut into WebSocket messages.
+/// Как разделять поток байтов клиента на сообщения WebSocket.
 ///
-/// The two upstream kinds want opposite things, and getting it wrong only
-/// shows up under load:
+/// Два типа удалённых узлов требуют разной обработки; ошибка проявляется под нагрузкой:
 ///
-/// * Telegram's own `/apiws` endpoint (direct or fronted by the Cloudflare
-///   proxy) treats every WebSocket message as exactly one MTProto packet, so
-///   the stream must go through [`MsgSplitter`].
-/// * A Cloudflare Worker is a raw TCP tunnel — it writes each message's
-///   payload straight into the socket, so boundaries carry no meaning there.
-///   Packet-aligning for it is not just pointless but harmful: Cloudflare
-///   caps a WebSocket message at 1 MiB, and a media upload produces MTProto
-///   packets well past that, which killed the connection mid-transfer
-///   (Flowseal/tg-ws-proxy#1161, fixed upstream in v1.9.1).
+/// * Собственный endpoint Telegram `/apiws` (прямой или через Cloudflare proxy)
+///   считает каждое сообщение WebSocket одним пакетом MTProto; поток нужно
+///   передать через [`MsgSplitter`].
+/// * Cloudflare Worker работает как TCP-туннель и сразу записывает полезные
+///   данные каждого сообщения в сокет, поэтому границы сообщений ничего не значат.
+///   Выравнивание по пакетам здесь вредно: Cloudflare ограничивает сообщение
+///   WebSocket одним МиБ, а медиазагрузка может создавать более крупные пакеты
+///   MTProto и обрывать передачу (Flowseal/tg-ws-proxy#1161, исправлено в v1.9.1).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WsFraming {
-    /// One WebSocket message per MTProto packet.
+    /// Одно сообщение WebSocket на пакет MTProto.
     Packets,
-    /// Opaque byte stream, chunked at whatever size reads off the client.
+    /// Непрозрачный поток байтов, разбитый по размеру чтения клиента.
     Tunnel,
 }
 
@@ -522,10 +701,15 @@ pub(crate) enum Upstream {
         route_type: &'static str,
         feedback: RouteFeedback,
     },
+    H2 {
+        client: Box<crate::cf_h2::MediaClient>,
+        zone: String,
+        route: crate::cf_h2::LiveRoute,
+    },
     Tcp(String),
 }
 
-/// Everything the fallback ladder needs to route one client connection.
+/// Данные, необходимые цепочке резервных маршрутов для соединения клиента.
 pub(crate) struct Route<'a> {
     label: SocketAddr,
     config: &'a Config,
@@ -534,7 +718,7 @@ pub(crate) struct Route<'a> {
     dc: u32,
     is_media: bool,
     telemetry: Option<ConnectionTelemetry>,
-    /// Cached [`media_tag`] for this DC, used in every log line.
+    /// Кэшированная [`media_tag`] этого DC для записей журнала.
     media: &'static str,
 }
 
@@ -557,6 +741,37 @@ impl<'a> Route<'a> {
             telemetry,
             media: media_tag(is_media),
         }
+    }
+
+    fn hedging_budget(&self) -> usize {
+        let configured = self.config.ws_hedge_limit;
+        let Some(budget) = self.runtime.stats().memory_budget() else {
+            return configured;
+        };
+        let available = budget.limit().saturating_sub(budget.used());
+        if available < crate::limits::WS_RX_INITIAL * 4 {
+            0
+        } else if budget.limit() < 12 * 1024 * 1024 {
+            configured.min(1)
+        } else {
+            configured
+        }
+    }
+
+    fn hedge_delay(&self, target: &str, class: RouteClass, default: Duration) -> Duration {
+        let key = direct_route_key(self.dc, self.is_media, target);
+        let entries = ROUTE_LATENCIES.lock().unwrap();
+        entries
+            .get(&key)
+            .and_then(|state| match class {
+                RouteClass::Direct => state.direct,
+                RouteClass::Cloudflare => state.cloudflare,
+            })
+            .filter(|sample| sample.measured_at.elapsed() < ROUTE_LATENCY_TTL && sample.micros > 0)
+            .map_or(default, |sample| {
+                let delay = sample.micros * u64::from(sample.success) / 1024;
+                Duration::from_micros(delay.clamp(25_000, 400_000))
+            })
     }
 
     pub(crate) fn tcp_fallback_timeout(&self) -> Duration {
@@ -614,14 +829,21 @@ where
     }
 }
 
-/// Walk the fallback ladder and return the upstream to bridge, or `None` when
-/// the connection cannot be routed at all.
+/// Перебрать резервные маршруты и вернуть узел для моста либо `None`, если
+/// соединение невозможно направить.
 ///
 /// `target_ip` берётся только из проверенного SO_ORIGINAL_DST и dcOption.
 pub(crate) async fn select_upstream(route: &Route<'_>, target_ip: &str) -> Option<Upstream> {
+    if !route.config.direct_wss {
+        return route
+            .cf_tiers(target_ip, "приоритет Cloudflare")
+            .await
+            .or_else(|| route.tcp_last_resort(target_ip, "сбой Cloudflare"));
+    }
     let has_fallback = route.has_fallback();
     let route_key = direct_route_key(route.dc, route.is_media, target_ip);
     let ip_cooling = IP_FAIL.active(&route_key);
+    let hedges = route.hedging_budget();
 
     if ip_cooling {
         route.mark_cooldown("direct", "direct_wss");
@@ -629,13 +851,14 @@ pub(crate) async fn select_upstream(route: &Route<'_>, target_ip: &str) -> Optio
             "[{}] DC{}{}: прямой WSS для {} на паузе; пробую CF-маршрут",
             route.label, route.dc, route.media, target_ip
         );
-        if should_hedge_direct_recovery(
-            route.config.ws_routing,
-            has_fallback,
-            route.config.ws_hedge_limit,
-        ) {
-            if let Some(_permit) = HedgePermit::try_acquire(route.config.ws_hedge_limit) {
-                let delay = Duration::from_millis(route.config.ws_hedge_delay_ms);
+        if should_hedge_direct_recovery(route.config.ws_routing, has_fallback, hedges) {
+            if let Some(_permit) = HedgePermit::try_acquire(hedges) {
+                let configured = Duration::from_millis(route.config.ws_hedge_delay_ms);
+                let delay = if route.config.ws_routing == WsRoutingPolicy::Adaptive {
+                    route.hedge_delay(target_ip, RouteClass::Direct, configured)
+                } else {
+                    configured
+                };
                 if let Some(upstream) = first_wss_success(
                     route.direct_ws_tier(target_ip),
                     route.fallback_chain(target_ip, "проверка восстановления direct WSS"),
@@ -705,24 +928,14 @@ pub(crate) async fn select_upstream(route: &Route<'_>, target_ip: &str) -> Optio
         route.config.ws_routing,
         WsRoutingPolicy::Hedged | WsRoutingPolicy::Adaptive
     ) && has_fallback
-        && route.config.ws_hedge_limit > 0
+        && let Some(_permit) = HedgePermit::try_acquire(hedges)
     {
-        let _permit = HedgePermit::acquire(route.config.ws_hedge_limit).await;
-
-        if route.config.ws_routing == WsRoutingPolicy::Adaptive && PREFERRED_CF.active(&route_key) {
-            if let Some(upstream) = route
-                .fallback_chain(
-                    target_ip,
-                    "недавно победивший CF маршрут после ожидания hedge",
-                )
-                .await
-            {
-                return Some(upstream);
-            }
-            PREFERRED_CF.clear(&route_key);
-        }
-
-        let delay = Duration::from_millis(route.config.ws_hedge_delay_ms);
+        let configured = Duration::from_millis(route.config.ws_hedge_delay_ms);
+        let delay = if route.config.ws_routing == WsRoutingPolicy::Adaptive {
+            route.hedge_delay(target_ip, RouteClass::Direct, configured)
+        } else {
+            configured
+        };
         if let Some(upstream) = first_wss_success(
             route.direct_ws_tier(target_ip),
             route.fallback_chain(target_ip, "hedged WSS"),
@@ -762,7 +975,7 @@ impl Route<'_> {
     async fn direct_ws_tier(&self, target_ip: &str) -> Option<Upstream> {
         let attempt = self.attempt("direct", "direct_wss");
         match self.direct_ws(target_ip).await {
-            Some(ws) => {
+            Some((ws, feedback)) => {
                 if let Some(attempt) = attempt {
                     attempt.finish("connected");
                 }
@@ -770,12 +983,7 @@ impl Route<'_> {
                     ws: Box::new(ws),
                     framing: WsFraming::Packets,
                     route_type: "прямой WSS",
-                    feedback: RouteFeedback::direct(
-                        self.dc,
-                        self.is_media,
-                        target_ip,
-                        self.timeouts.ws_fail_cooldown,
-                    ),
+                    feedback,
                 })
             }
             None => {
@@ -789,57 +997,125 @@ impl Route<'_> {
     }
 
     /// Перебрать Cloudflare Worker и Cloudflare proxy.
-    async fn fallback_chain(&self, dst: &str, reason: &str) -> Option<Upstream> {
-        self.cf_tiers(dst, reason).await
+    fn fallback_chain<'a>(
+        &'a self,
+        dst: &'a str,
+        reason: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Upstream>> + Send + 'a>> {
+        // Один экземпляр цепочки на попытку: select_upstream вызывает её из нескольких ветвей.
+        Box::pin(self.cf_tiers(dst, reason))
     }
 
-    /// Both Cloudflare tiers in upstream's order: Worker tunnel first, then
-    /// the Cloudflare proxy.
+    /// Оба уровня Cloudflare в порядке удалённого списка: сначала туннель Worker,
+    /// затем Cloudflare proxy.
     ///
-    /// Kept as one step so `--cf-priority` and the post-failure fallback walk
-    /// the identical ladder — a Worker-only setup used to sit out
-    /// `--cf-priority` entirely and pay the full direct-WS timeout on every
-    /// connection before reaching its only working path.
-    async fn cf_tiers(&self, dst: &str, reason: &str) -> Option<Upstream> {
-        if let Some((ws, worker_domain)) = self.cf_worker(dst, reason).await {
+    /// Это единый шаг, чтобы `--cf-priority` и переход после ошибки проходили
+    /// одну цепочку. Раньше конфигурация только с Worker игнорировала
+    /// `--cf-priority` и на каждом соединении ждала полный тайм-аут прямого WS,
+    /// прежде чем перейти к единственному рабочему маршруту.
+    pub(crate) async fn cf_tiers(&self, dst: &str, reason: &str) -> Option<Upstream> {
+        let started = Instant::now();
+        let deadline = started + self.timeouts.cf_connect;
+        let has_proxy = !self.runtime.cf_domains().domains.is_empty();
+        let worker_deadline = if has_proxy {
+            started + self.timeouts.cf_connect / 2
+        } else {
+            deadline
+        };
+        if let Ok(Some((ws, feedback))) = timeout_at(
+            worker_deadline,
+            self.cf_worker(dst, reason, worker_deadline),
+        )
+        .await
+        {
             return Some(Upstream::Ws {
                 ws: Box::new(ws),
                 framing: WsFraming::Tunnel,
                 route_type: "WSS через Cloudflare Worker",
-                feedback: RouteFeedback::cf_worker(
-                    self.dc,
-                    self.is_media,
-                    dst,
-                    &worker_domain,
-                    self.timeouts.cf_fail_cooldown,
-                ),
+                feedback,
             });
         }
+        // Оставить время на KWS, если HTTP/2 не подтвердит /api.
+        let now = Instant::now();
+        let media_deadline = now + deadline.saturating_duration_since(now) / 2;
+        if let Ok(Some(upstream)) = timeout_at(media_deadline, self.cf_media()).await {
+            return Some(upstream);
+        }
 
-        self.cf_proxy(dst, reason)
+        timeout_at(deadline, self.cf_proxy(dst, reason, deadline))
             .await
-            .map(|(ws, domain)| Upstream::Ws {
+            .ok()
+            .flatten()
+            .map(|(ws, feedback)| Upstream::Ws {
                 ws: Box::new(ws),
                 framing: WsFraming::Packets,
                 route_type: "WSS через Cloudflare proxy",
-                feedback: RouteFeedback::cf_proxy(
-                    self.dc,
-                    self.is_media,
-                    dst.to_string(),
-                    domain,
-                    Arc::clone(self.runtime.cf_domain_pool()),
-                    self.timeouts.cf_fail_cooldown,
-                ),
+                feedback,
             })
     }
 
-    /// Whether anything other than the direct WebSocket path is configured.
+    async fn cf_media(&self) -> Option<Upstream> {
+        if !self.is_media
+            || !(1..=5).contains(&self.dc)
+            || self.config.cf_transport == CfTransportMode::Plain
+        {
+            return None;
+        }
+        let pool = self.runtime.cf_domains();
+        let qualifies = |zone: &str| {
+            !self.runtime.cf_domain_pool().is_rate_limited(zone)
+                && !crate::cf_h2::cooling(self.dc, zone)
+        };
+        let sticky = confirmed_cf_proxy_domain((self.dc, self.is_media));
+        let zone = sticky
+            .as_ref()
+            .filter(|zone| pool.domains.contains(zone) && qualifies(zone))
+            .or_else(|| pool.domains.iter().find(|zone| qualifies(zone)))?;
+        let route = crate::cf_h2::LiveRoute::admit(self.dc)?;
+        let attempt = self.attempt("fallback", "cloudflare_h2");
+        match crate::cf_h2::connect(self.runtime, self.dc, zone).await {
+            Ok(Some((client, _))) => {
+                if let Some(attempt) = attempt {
+                    attempt.finish("connected");
+                }
+                Some(Upstream::H2 {
+                    client: Box::new(client),
+                    zone: zone.clone(),
+                    route,
+                })
+            }
+            Ok(None) => None,
+            Err(error) => {
+                if let Some(attempt) = attempt {
+                    attempt.finish("failed");
+                }
+                if error.http_status == Some(429) {
+                    self.runtime.cf_domain_pool().mark_rate_limited(zone);
+                }
+                if error.is_upstream_failure() {
+                    route.failed(zone);
+                }
+                debug!(
+                    "[{}] DC{}m: HTTP/2 /api через {}: {}: {}; пробую WebSocket",
+                    self.label, self.dc, zone, error.stage, error.reason
+                );
+                None
+            }
+        }
+    }
+
+    /// Настроен ли какой-либо маршрут помимо прямого WebSocket.
     fn has_fallback(&self) -> bool {
-        !self.config.cf_worker_domains().is_empty() || !self.runtime.cf_domains().domains.is_empty()
+        has_cf_fallback(self.config, self.runtime)
     }
 
     /// Перебрать настроенные Cloudflare Worker по порядку балансировки.
-    async fn cf_worker(&self, dst: &str, reason: &str) -> Option<(TgWsStream, String)> {
+    async fn cf_worker(
+        &self,
+        dst: &str,
+        reason: &str,
+        deadline: Instant,
+    ) -> Option<(TgWsStream, RouteFeedback)> {
         let worker_domains = self.config.cf_worker_domains();
         if worker_domains.is_empty() {
             return None;
@@ -852,6 +1128,8 @@ impl Route<'_> {
             &CF_WORKER_BALANCE_COUNTER,
         );
 
+        let candidate_budget = deadline.saturating_duration_since(Instant::now())
+            / if worker_domains.len() > 1 { 2 } else { 1 };
         for worker_domain in domain_order(worker_domains, first_worker) {
             let route_key = (
                 self.dc,
@@ -859,7 +1137,7 @@ impl Route<'_> {
                 dst.to_string(),
                 worker_domain.to_string(),
             );
-            if CF_WORKER_FAIL.active(&route_key) {
+            if worker_domain_cooling(worker_domain) || CF_WORKER_FAIL.active(&route_key) {
                 self.mark_cooldown("fallback", "cloudflare_worker");
                 debug!(
                     "[{}] DC{}{}: Cloudflare Worker {} на паузе, пропуск",
@@ -883,22 +1161,37 @@ impl Route<'_> {
 
             let attempt = self.attempt("fallback", "cloudflare_worker");
 
-            let ws = connect_cf_worker_ws_for_dc_with_outbound_opts(
+            let _dial = CF_DIALS.acquire().await.expect("semaphore CF");
+            if worker_domain_cooling(worker_domain) {
+                continue;
+            }
+            let now = Instant::now();
+            let timeout = candidate_budget.min(deadline.saturating_duration_since(now));
+            if timeout.is_zero() {
+                return None;
+            }
+            let connect = connect_cf_worker_ws_for_dc_with_outbound_opts(
                 worker_domain,
                 dst,
                 self.dc,
                 self.is_media,
-                self.timeouts.cf_connect,
+                timeout,
                 self.runtime.outbound(),
                 CfDialOpts {
                     cf_ips: self.runtime.cf_ips(),
                     fail_cooldown: self.timeouts.cf_fail_cooldown,
+                    transport: self.runtime.cf_transport(),
+                    ca_bundle: self.runtime.ca_bundle(),
                 },
-            )
-            .await;
+            );
+            let result = match timeout_at(now + timeout, connect).await {
+                Ok(result) => result,
+                Err(_) if now + timeout < deadline => WsConnectResult::TimedOut,
+                Err(_) => return None,
+            };
 
-            match ws {
-                Some(ws) => {
+            match result {
+                WsConnectResult::Connected(ws) => {
                     if let Some(attempt) = attempt {
                         attempt.finish("connected");
                     }
@@ -906,25 +1199,42 @@ impl Route<'_> {
                         "[{}] DC{}{}: {} — соединение Cloudflare Worker установлено ({})",
                         self.label, self.dc, self.media, reason, worker_domain
                     );
-                    return Some((ws, worker_domain.to_string()));
+                    let feedback = RouteFeedback::cf_worker(
+                        self.dc,
+                        self.is_media,
+                        dst,
+                        worker_domain,
+                        self.timeouts.cf_fail_cooldown,
+                    )
+                    .with_edge(worker_domain.to_string(), &ws)
+                    .with_probe(_probe.map(|_permit| RecoveryProbe::Worker { _permit }));
+                    return Some((ws, feedback));
                 }
-                None => {
+                WsConnectResult::Cooling => {
+                    if let Some(attempt) = attempt {
+                        attempt.finish("cooldown");
+                    }
+                }
+                result => {
                     if let Some(attempt) = attempt {
                         attempt.finish("failed");
                     }
-                    CF_WORKER_FAIL.set(route_key, self.timeouts.cf_fail_cooldown);
-                    self.mark_cooldown("fallback", "cloudflare_worker");
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default();
+                    if let Some(cooldown) = worker_domain_cooldown(&result, now) {
+                        CF_WORKER_DOMAIN_FAIL.extend(worker_domain.to_string(), cooldown);
+                    } else if matches!(result, WsConnectResult::HttpStatus(404)) {
+                        // HTTP 404 зависит от маршрута/пути, а не от лимита Worker.
+                        CF_WORKER_FAIL.extend(route_key, CF_ROUTE_NOT_FOUND_COOLDOWN);
+                    }
                     self.runtime.stats().record_worker_failure(
                         worker_domain,
-                        "не установлено WSS-соединение до DC",
+                        &format!("не установлено WSS-соединение до DC: {result:?}"),
                     );
-                    warn!(
-                        "[{}] DC{}{}: Cloudflare Worker {} недоступен, пауза {} с",
-                        self.label,
-                        self.dc,
-                        self.media,
-                        worker_domain,
-                        self.timeouts.cf_fail_cooldown.as_secs()
+                    debug!(
+                        "[{}] DC{}{}: отказ Cloudflare Worker {}: {:?}",
+                        self.label, self.dc, self.media, worker_domain, result
                     );
                 }
             }
@@ -935,7 +1245,12 @@ impl Route<'_> {
 
     /// Перебрать CF proxy-домены в порядке `--cf-balance`, помня сбой отдельно
     /// для DC, media hint, проверенного адреса и домена.
-    async fn cf_proxy(&self, dst: &str, reason: &str) -> Option<(TgWsStream, String)> {
+    async fn cf_proxy(
+        &self,
+        dst: &str,
+        reason: &str,
+        deadline: Instant,
+    ) -> Option<(TgWsStream, RouteFeedback)> {
         let route_key = direct_route_key(self.dc, self.is_media, dst);
         if CF_PROXY_ROUTE_FAIL.active(&route_key) {
             self.mark_cooldown("fallback", "cloudflare_proxy");
@@ -954,12 +1269,16 @@ impl Route<'_> {
         let pool = self.runtime.cf_domains();
         if pool.domains.is_empty() {
             if _route_probe.is_some() {
-                CF_PROXY_ROUTE_FAIL.set(route_key, self.timeouts.cf_fail_cooldown);
+                CF_PROXY_ROUTE_FAIL.fail(route_key, self.timeouts.cf_fail_cooldown);
             }
             return None;
         }
 
-        let ordered = cf_proxy_domain_order(&pool.domains, self.dc, self.config.cf_balance);
+        let ordered = cf_proxy_domain_order(
+            &pool.domains,
+            (self.dc, self.is_media),
+            self.config.cf_balance,
+        );
 
         debug!(
             "[{}] DC{}{}: {} — проверка CF-прокси через {:?}",
@@ -988,21 +1307,33 @@ impl Route<'_> {
 
         if candidates.is_empty() {
             if _route_probe.is_some() {
-                CF_PROXY_ROUTE_FAIL.set(route_key, self.timeouts.cf_fail_cooldown);
+                CF_PROXY_ROUTE_FAIL.fail(route_key, self.timeouts.cf_fail_cooldown);
             }
             self.mark_cooldown("fallback", "cloudflare_proxy");
             return None;
         }
 
-        let domains = candidates.clone();
+        let candidate_count = candidates.len();
         let dc = self.dc;
         let is_media = self.is_media;
         let destination = dst.to_string();
-        let timeout = self.timeouts.cf_connect;
+        let candidate_budget = deadline.saturating_duration_since(Instant::now())
+            / if candidates.len() > 1 { 2 } else { 1 };
+        let sticky_media =
+            is_media && confirmed_cf_proxy_domain((dc, is_media)).as_ref() == candidates.first();
         let attempt = self.attempt("fallback", "cloudflare_proxy");
+        let hedge_limit = if sticky_media {
+            0
+        } else {
+            self.hedging_budget()
+        };
+        let hedge = HedgePermit::try_acquire(hedge_limit);
+        let delay = hedge
+            .as_ref()
+            .map(|_| self.hedge_delay(dst, RouteClass::Cloudflare, CF_PROXY_HEDGE_DELAY));
         let (winner, failures) = race_candidates(
             candidates,
-            CF_PROXY_HEDGE_DELAY,
+            delay,
             move |domain| {
                 let route = self;
                 let destination = destination.clone();
@@ -1020,11 +1351,13 @@ impl Route<'_> {
                     } else {
                         None
                     };
-                    let _dial = CF_PROXY_DIALS
+                    let _dial = CF_DIALS
                         .acquire()
                         .await
                         .expect("семафор подключений CF-прокси неожиданно закрыт");
-                    match connect_cf_domain_with_outbound_opts(
+                    let timeout =
+                        candidate_budget.min(deadline.saturating_duration_since(Instant::now()));
+                    let connect = connect_cf_domain_with_outbound_opts(
                         dc,
                         &domain,
                         is_media,
@@ -1033,12 +1366,16 @@ impl Route<'_> {
                         CfDialOpts {
                             cf_ips: route.runtime.cf_ips(),
                             fail_cooldown: route.timeouts.cf_fail_cooldown,
+                            transport: route.config.cf_transport,
+                            ca_bundle: route.runtime.ca_bundle(),
                         },
-                    )
-                    .await
-                    {
-                        WsConnectResult::Connected(ws) => Ok(ws),
-                        result => Err(CfCandidateFailure::Connect(Box::new(result))),
+                    );
+                    match tokio::time::timeout(timeout, connect).await {
+                        Ok((WsConnectResult::Connected(ws), host)) => Ok((ws, host, _probe)),
+                        Ok((result, _)) => Err(CfCandidateFailure::Connect(Box::new(result))),
+                        Err(_) => Err(CfCandidateFailure::Connect(Box::new(
+                            WsConnectResult::TimedOut,
+                        ))),
                     }
                 }
             },
@@ -1047,12 +1384,17 @@ impl Route<'_> {
         .await;
 
         let route_unavailable = should_stop_cf_proxy_race(&failures);
+        let has_failure = failures.iter().any(|(_, failure)| {
+            matches!(failure, CfCandidateFailure::Connect(result) if !matches!(**result, WsConnectResult::Cooling))
+        });
         for (domain, failure) in failures {
             match failure {
                 CfCandidateFailure::ProbeBusy => debug!(
                     "[{}] DC{}{}: параллельная проверка CF-домена {} уже выполняется",
                     self.label, self.dc, self.media, domain
                 ),
+                CfCandidateFailure::Connect(result)
+                    if matches!(*result, WsConnectResult::Cooling) => {}
                 CfCandidateFailure::Connect(result) => match cf_failure_action(&result) {
                     CfFailureAction::RateLimited => {
                         self.runtime.cf_domain_pool().mark_rate_limited(&domain);
@@ -1063,7 +1405,7 @@ impl Route<'_> {
                     }
                     CfFailureAction::ServiceUnavailable => {
                         let route_key = (self.dc, self.is_media, dst.to_string(), domain.clone());
-                        CF_PROXY_503_FAIL.set(route_key, CF_PROXY_503_COOLDOWN);
+                        CF_PROXY_503_FAIL.fail(route_key, CF_PROXY_503_COOLDOWN);
                         warn!(
                             "[{}] DC{}{}: CF-домен {} ответил HTTP 503; маршрут приостановлен на {} с",
                             self.label,
@@ -1073,9 +1415,13 @@ impl Route<'_> {
                             CF_PROXY_503_COOLDOWN.as_secs()
                         );
                     }
+                    CfFailureAction::RouteNotFound => {
+                        let route_key = (self.dc, self.is_media, dst.to_string(), domain);
+                        CF_PROXY_FAIL.extend(route_key, CF_ROUTE_NOT_FOUND_COOLDOWN);
+                    }
                     CfFailureAction::RouteCooldown => {
                         let route_key = (self.dc, self.is_media, dst.to_string(), domain.clone());
-                        CF_PROXY_FAIL.set(route_key, self.timeouts.cf_fail_cooldown);
+                        CF_PROXY_FAIL.fail(route_key, self.timeouts.cf_fail_cooldown);
                         warn!(
                             "[{}] DC{}{}: CF-домен {}: {:?}; маршрут приостановлен на {} с",
                             self.label,
@@ -1094,20 +1440,34 @@ impl Route<'_> {
             }
         }
 
-        if let Some((domain, ws)) = winner {
+        if let Some((domain, (ws, host, probe))) = winner {
             if let Some(attempt) = attempt {
                 attempt.finish("connected");
             }
-            CF_PROXY_ROUTE_FAIL.clear(&route_key);
             info!(
                 "[{}] DC{}{}: {} — подключение CF-прокси установлено ({})",
                 self.label, self.dc, self.media, reason, domain
             );
-            return Some((ws, domain));
+            let feedback = RouteFeedback::cf_proxy(
+                self.dc,
+                self.is_media,
+                dst.to_string(),
+                domain,
+                Arc::clone(self.runtime.cf_domain_pool()),
+                self.timeouts.cf_fail_cooldown,
+            )
+            .with_edge(host, &ws)
+            .with_probe((probe.is_some() || _route_probe.is_some()).then(|| {
+                RecoveryProbe::Proxy {
+                    _route: _route_probe,
+                    _endpoint: probe,
+                }
+            }));
+            return Some((ws, feedback));
         }
 
         if route_unavailable {
-            CF_PROXY_ROUTE_FAIL.set(route_key, self.timeouts.cf_fail_cooldown);
+            CF_PROXY_ROUTE_FAIL.fail(route_key, self.timeouts.cf_fail_cooldown);
             self.mark_cooldown("fallback", "cloudflare_proxy");
             warn!(
                 "[{}] DC{}{}: CF proxy для {} получил два сетевых отказа; повторная проверка через {} с",
@@ -1120,22 +1480,24 @@ impl Route<'_> {
         }
 
         if let Some(attempt) = attempt {
-            attempt.finish("failed");
+            attempt.finish(if has_failure { "failed" } else { "cooldown" });
         }
 
-        advance_cf_proxy_domain(self.dc, &pool.domains, domains.len());
+        if has_failure {
+            advance_cf_proxy_domain((self.dc, self.is_media), &pool.domains, candidate_count);
+        }
         None
     }
 
-    /// Open a fresh direct WebSocket to `target_ip`, always fronted when
-    /// `--fronting-domain` is set, and applying the per-route cooldown on
-    /// failure.
-    async fn direct_ws(&self, target_ip: &str) -> Option<TgWsStream> {
-        // `--fronting-domain` means the very first ClientHello carries the
-        // fronted SNI. A reactive "front only after the direct SNI times out"
-        // switch sends the real `telegram.org` SNI first, which networks that
-        // RST it on sight never let through (#111) — so there is nothing left
-        // to decide here: front when configured, otherwise don't.
+    /// Открыть новое прямое WebSocket-соединение к `target_ip`; если задан
+    /// `--fronting-domain`, сразу использовать его, а при ошибке включить
+    /// паузу только для этого маршрута.
+    async fn direct_ws(&self, target_ip: &str) -> Option<(TgWsStream, RouteFeedback)> {
+        // При `--fronting-domain` первое сообщение ClientHello уже содержит
+        // подменённый SNI. Переключение «использовать маскировку только после
+        // тайм-аута прямого SNI» сначала отправило бы настоящий `telegram.org`;
+        // сети, сразу отвечающие RST, его не пропускают (#111). Поэтому при
+        // заданном параметре маскировать сразу, иначе не маскировать.
         // Повторная проверка известного маршрута выполняется коротко и не
         // чаще одного раза за интервал; параллельные подключения используют CF.
         let route_key = direct_route_key(self.dc, self.is_media, target_ip);
@@ -1154,22 +1516,26 @@ impl Route<'_> {
         let attempt = self.connect_ws(target_ip, probing).await;
 
         if let Some(ws) = attempt.ws {
-            IP_FAIL.clear(&route_key);
-            WS_PROBE_WAIT.clear(&route_key);
             info!(
                 "[{}] DC{}{}: WSS подключение установлено через {}",
                 self.label, self.dc, self.media, target_ip
             );
 
-            return Some(ws);
+            let feedback = RouteFeedback::direct(
+                self.dc,
+                self.is_media,
+                target_ip,
+                self.timeouts.ws_fail_cooldown,
+            )
+            .with_probe(_probe.map(|_permit| RecoveryProbe::Direct { _permit }));
+            return Some((ws, feedback));
         }
 
         self.cool_down_ws(&route_key, attempt.all_redirects);
 
-        // Only a TCP connect that ran out the clock says the address itself is
-        // unreachable.  A redirect, a refusal, or a handshake that stalled all
-        // came from a host that is very much there, and taking it out of the
-        // rotation for an hour on that basis would be wrong.
+        // Недоступность адреса подтверждает только тайм-аут TCP-подключения.
+        // Перенаправление, отказ или зависшее рукопожатие означают, что узел
+        // отвечает; исключать его из ротации на час в этих случаях неверно.
         if attempt.connect_timed_out && (!probing || was_ip_failure) {
             self.cool_down_ip(&route_key, target_ip);
         } else if !attempt.connect_timed_out {
@@ -1196,18 +1562,18 @@ impl Route<'_> {
         .await
     }
 
-    /// Back off from this DC's WebSocket path after a failed attempt.
+    /// Приостановить WebSocket-маршрут этого DC после ошибки.
     ///
-    /// A cooldown rather than a permanent blacklist, so the proxy recovers
-    /// automatically if WS becomes available again (e.g. after a network
-    /// change or a Telegram-side redirect policy change).
+    /// Это временная пауза, а не постоянная блокировка: прокси восстановит
+    /// маршрут, когда WS снова станет доступен, например после смены сети
+    /// или политики перенаправлений Telegram.
     fn cool_down_ws(&self, route_key: &DirectRouteKey, all_redirects: bool) {
         let cooldown = if all_redirects {
             self.timeouts.ws_redirect_cooldown
         } else {
             self.timeouts.ws_fail_cooldown
         };
-        WS_FAIL.set(route_key.clone(), cooldown);
+        WS_FAIL.fail(route_key.clone(), cooldown);
 
         if all_redirects {
             warn!(
@@ -1228,7 +1594,7 @@ impl Route<'_> {
         }
     }
 
-    /// Back off from a target IP whose TCP connect timed out.
+    /// Приостановить адрес, на котором истёк тайм-аут TCP-подключения.
     ///
     fn cool_down_ip(&self, route_key: &DirectRouteKey, target_ip: &str) {
         IP_FAIL.set(route_key.clone(), self.timeouts.ip_fail_cooldown);
@@ -1273,16 +1639,20 @@ impl Route<'_> {
     }
 }
 
+pub(crate) fn has_cf_fallback(config: &Config, runtime: &Runtime) -> bool {
+    !config.cf_worker_domains().is_empty() || !runtime.cf_domains().domains.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        ACTIVE_CF_PROXY_ROUTE_PROBES, ACTIVE_DIRECT_PROBES, CF_PROXY_503_COOLDOWN,
-        CF_PROXY_503_FAIL, CF_PROXY_DIALS, CF_PROXY_FAIL, CF_PROXY_OFFSET, CF_PROXY_ROUTE_FAIL,
-        CF_PROXY_STICKY, CfCandidateFailure, CfFailureAction, HedgePermit, IP_FAIL, PREFERRED_CF,
-        ROUTE_LATENCIES, Route, RouteFeedback, WS_FAIL, WsConnectResult, advance_cf_proxy_domain,
-        cf_failure_action, cf_proxy_domain_order, first_wss_success, race_candidates,
-        record_mtproto_failure, record_mtproto_response, remember_cf_proxy_success,
-        should_hedge_direct_recovery, should_stop_cf_proxy_race,
+        ACTIVE_CF_PROXY_ROUTE_PROBES, ACTIVE_DIRECT_PROBES, CF_DIALS, CF_PROXY_503_COOLDOWN,
+        CF_PROXY_503_FAIL, CF_PROXY_FAIL, CF_PROXY_OFFSET, CF_PROXY_ROUTE_FAIL, CF_PROXY_STICKY,
+        CfCandidateFailure, CfFailureAction, HedgePermit, IP_FAIL, PREFERRED_CF, ROUTE_LATENCIES,
+        Route, RouteFeedback, WS_FAIL, WsConnectResult, advance_cf_proxy_domain, cf_failure_action,
+        cf_proxy_domain_order, first_wss_success, race_candidates, record_mtproto_failure,
+        record_mtproto_response, remember_cf_proxy_success, should_hedge_direct_recovery,
+        should_stop_cf_proxy_race,
     };
     use crate::config::{Config, WsRoutingPolicy};
     use crate::outbound::OutboundConnector;
@@ -1330,11 +1700,40 @@ mod tests {
     }
 
     #[test]
+    fn worker_cooldown_is_domain_wide_and_a_transport_error_cannot_shorten_429() {
+        use super::{
+            CF_WORKER_DOMAIN_FAIL, CF_WORKER_FAIL, worker_domain_cooldown, worker_domain_cooling,
+        };
+        let domain = "worker-cooldown.example";
+        let before_midnight = Duration::from_secs(2 * 86_400 - 3_600);
+        let quota =
+            worker_domain_cooldown(&WsConnectResult::HttpStatus(429), before_midnight).unwrap();
+        let network = worker_domain_cooldown(&WsConnectResult::TimedOut, before_midnight).unwrap();
+        assert_eq!(quota, Duration::from_secs(3_600));
+        assert_eq!(network, Duration::from_secs(60));
+        assert_eq!(
+            worker_domain_cooldown(&WsConnectResult::HttpStatus(404), before_midnight),
+            None
+        );
+        CF_WORKER_DOMAIN_FAIL.extend(domain.to_owned(), quota);
+        CF_WORKER_DOMAIN_FAIL.extend(domain.to_owned(), network);
+        assert!(worker_domain_cooling(domain));
+        assert!(!worker_domain_cooling("other.example"));
+        assert!(!CF_WORKER_FAIL.active(&(
+            2,
+            true,
+            "149.154.167.151".to_owned(),
+            domain.to_owned()
+        )));
+        CF_WORKER_DOMAIN_FAIL.clear(domain);
+    }
+
+    #[test]
     fn cf_proxy_dial_budget_allows_eight_parallel_connections() {
-        let permits = CF_PROXY_DIALS
+        let permits = CF_DIALS
             .try_acquire_many(8)
             .expect("CF fallback must allow eight simultaneous WSS dials");
-        assert_eq!(CF_PROXY_DIALS.available_permits(), 0);
+        assert_eq!(CF_DIALS.available_permits(), 0);
         drop(permits);
     }
 
@@ -1354,14 +1753,24 @@ mod tests {
             None,
         );
 
-        CF_PROXY_ROUTE_FAIL.set(key.clone(), Duration::from_secs(30));
-        assert!(route.cf_proxy(ip, "test").await.is_none());
+        CF_PROXY_ROUTE_FAIL.fail(key.clone(), Duration::from_secs(30));
+        assert!(
+            route
+                .cf_proxy(ip, "test", super::Instant::now() + Duration::from_secs(1))
+                .await
+                .is_none()
+        );
         assert!(CF_PROXY_ROUTE_FAIL.active(&key));
 
-        CF_PROXY_ROUTE_FAIL.set(key.clone(), Duration::ZERO);
+        CF_PROXY_ROUTE_FAIL.fail(key.clone(), Duration::ZERO);
         assert!(!CF_PROXY_ROUTE_FAIL.active(&key));
         assert!(CF_PROXY_ROUTE_FAIL.contains(&key));
-        assert!(route.cf_proxy(ip, "test").await.is_none());
+        assert!(
+            route
+                .cf_proxy(ip, "test", super::Instant::now() + Duration::from_secs(1))
+                .await
+                .is_none()
+        );
         assert!(CF_PROXY_ROUTE_FAIL.active(&key));
         let probe = ACTIVE_CF_PROXY_ROUTE_PROBES
             .try_acquire(key.clone())
@@ -1590,7 +1999,7 @@ mod tests {
         let other_dc = (1996, false, route.2.clone(), route.3.clone());
         let other_destination = (1995, false, "149.154.167.51".to_string(), route.3.clone());
 
-        CF_PROXY_503_FAIL.set(route.clone(), CF_PROXY_503_COOLDOWN);
+        CF_PROXY_503_FAIL.fail(route.clone(), CF_PROXY_503_COOLDOWN);
 
         assert!(CF_PROXY_503_FAIL.active(&route));
         assert!(!CF_PROXY_503_FAIL.active(&other_dc));
@@ -1606,9 +2015,9 @@ mod tests {
             "beta.example".to_string(),
             "gamma.example".to_string(),
         ];
-        remember_cf_proxy_success(dc, &domains, "beta.example");
+        remember_cf_proxy_success((dc, false), &domains, "beta.example");
         assert_eq!(
-            cf_proxy_domain_order(&domains, dc, false)[0],
+            cf_proxy_domain_order(&domains, (dc, false), false)[0],
             "beta.example"
         );
 
@@ -1618,17 +2027,17 @@ mod tests {
             "delta.example".to_string(),
         ];
         assert_eq!(
-            cf_proxy_domain_order(&refreshed, dc, false)[0],
+            cf_proxy_domain_order(&refreshed, (dc, false), false)[0],
             "beta.example"
         );
-        advance_cf_proxy_domain(dc, &refreshed, 1);
+        advance_cf_proxy_domain((dc, false), &refreshed, 1);
         assert_eq!(
-            cf_proxy_domain_order(&refreshed, dc, false)[0],
+            cf_proxy_domain_order(&refreshed, (dc, false), false)[0],
             "delta.example"
         );
 
-        CF_PROXY_STICKY.lock().unwrap().remove(&dc);
-        CF_PROXY_OFFSET.lock().unwrap().remove(&dc);
+        CF_PROXY_STICKY.lock().unwrap().remove(&(dc, false));
+        CF_PROXY_OFFSET.lock().unwrap().remove(&(dc, false));
     }
 
     #[test]
@@ -1639,16 +2048,16 @@ mod tests {
             "beta.example".to_string(),
             "gamma.example".to_string(),
         ];
-        remember_cf_proxy_success(dc, &domains, "beta.example");
+        remember_cf_proxy_success((dc, false), &domains, "beta.example");
 
-        advance_cf_proxy_domain(dc, &domains, domains.len());
+        advance_cf_proxy_domain((dc, false), &domains, domains.len());
 
         assert_eq!(
-            cf_proxy_domain_order(&domains, dc, false)[0],
+            cf_proxy_domain_order(&domains, (dc, false), false)[0],
             "gamma.example"
         );
-        CF_PROXY_STICKY.lock().unwrap().remove(&dc);
-        CF_PROXY_OFFSET.lock().unwrap().remove(&dc);
+        CF_PROXY_STICKY.lock().unwrap().remove(&(dc, false));
+        CF_PROXY_OFFSET.lock().unwrap().remove(&(dc, false));
     }
 
     #[test]
@@ -1658,7 +2067,7 @@ mod tests {
         let non_media = (2, false, "149.154.167.151".to_string());
         let other_dc = (4, true, "149.154.167.151".to_string());
 
-        WS_FAIL.set(route.clone(), Duration::from_secs(60));
+        WS_FAIL.fail(route.clone(), Duration::from_secs(60));
         IP_FAIL.set(route.clone(), Duration::from_secs(60));
         assert!(WS_FAIL.active(&route));
         assert!(IP_FAIL.active(&route));
@@ -1757,7 +2166,7 @@ mod tests {
             "other.example".to_string(),
         );
 
-        CF_PROXY_FAIL.set(route.clone(), Duration::from_secs(60));
+        CF_PROXY_FAIL.fail(route.clone(), Duration::from_secs(60));
         assert!(CF_PROXY_FAIL.active(&route));
         for other in [&other_ip, &non_media, &other_dc, &other_domain] {
             assert!(!CF_PROXY_FAIL.active(other));
@@ -1789,7 +2198,7 @@ mod tests {
         let pool = Arc::new(crate::cf_domain_pool::CfDomainPool::new(
             Vec::new(),
             false,
-            std::env::temp_dir().join(format!("tg-cf-feedback-{}.json", std::process::id())),
+            std::env::temp_dir().join(format!("r2o-tg-cf-feedback-{}.json", std::process::id())),
         ));
         let feedback = RouteFeedback::cf_proxy(
             dc,
@@ -1809,17 +2218,20 @@ mod tests {
             !PREFERRED_CF.active(&route),
             "одного измеренного маршрута недостаточно"
         );
-        CF_PROXY_FAIL.set(cf_route.clone(), Duration::from_secs(30));
+        CF_PROXY_FAIL.fail(cf_route.clone(), Duration::from_secs(30));
         pool.mark_rate_limited(&domain);
         record_mtproto_response(&feedback, Duration::from_millis(80));
 
         assert!(PREFERRED_CF.active(&route));
         assert!(!CF_PROXY_FAIL.active(&cf_route));
         assert!(!pool.is_rate_limited(&domain));
-        assert_eq!(CF_PROXY_STICKY.lock().unwrap().get(&dc), Some(&domain));
+        assert_eq!(
+            CF_PROXY_STICKY.lock().unwrap().get(&(dc, true)),
+            Some(&domain)
+        );
         PREFERRED_CF.clear(&route);
         CF_PROXY_FAIL.clear(&cf_route);
-        CF_PROXY_STICKY.lock().unwrap().remove(&dc);
+        CF_PROXY_STICKY.lock().unwrap().remove(&(dc, true));
         ROUTE_LATENCIES.lock().unwrap().remove(&route);
     }
 
@@ -1832,14 +2244,17 @@ mod tests {
         let pool = Arc::new(crate::cf_domain_pool::CfDomainPool::new(
             Vec::new(),
             false,
-            std::env::temp_dir().join(format!("tg-cf-unknown-direct-{}.json", std::process::id())),
+            std::env::temp_dir().join(format!(
+                "r2o-tg-cf-unknown-direct-{}.json",
+                std::process::id()
+            )),
         ));
         let feedback = RouteFeedback::cf_proxy(dc, true, ip, domain, pool, Duration::from_secs(30));
 
         record_mtproto_response(&feedback, Duration::from_millis(80));
 
         assert!(PREFERRED_CF.active(&route));
-        CF_PROXY_STICKY.lock().unwrap().remove(&dc);
+        CF_PROXY_STICKY.lock().unwrap().remove(&(dc, true));
         PREFERRED_CF.clear(&route);
         ROUTE_LATENCIES.lock().unwrap().remove(&route);
     }
@@ -1853,7 +2268,7 @@ mod tests {
         let pool = Arc::new(crate::cf_domain_pool::CfDomainPool::new(
             Vec::new(),
             false,
-            std::env::temp_dir().join(format!("tg-cf-latency-{}.json", std::process::id())),
+            std::env::temp_dir().join(format!("r2o-tg-cf-latency-{}.json", std::process::id())),
         ));
         let cf = RouteFeedback::cf_proxy(
             dc,
@@ -1869,7 +2284,7 @@ mod tests {
 
         assert!(!PREFERRED_CF.active(&route));
         ROUTE_LATENCIES.lock().unwrap().remove(&route);
-        CF_PROXY_STICKY.lock().unwrap().remove(&dc);
+        CF_PROXY_STICKY.lock().unwrap().remove(&(dc, true));
     }
 
     #[test]
@@ -1882,10 +2297,13 @@ mod tests {
         let pool = Arc::new(crate::cf_domain_pool::CfDomainPool::new(
             Vec::new(),
             false,
-            std::env::temp_dir().join(format!("tg-cf-feedback-{}.json", std::process::id())),
+            std::env::temp_dir().join(format!("r2o-tg-cf-feedback-{}.json", std::process::id())),
         ));
         let feedback = RouteFeedback::cf_proxy(dc, true, ip, domain, pool, Duration::from_secs(30));
 
+        PREFERRED_CF.set(route.clone(), Duration::from_secs(30));
+        super::reject_route(&feedback, false);
+        assert!(PREFERRED_CF.active(&route));
         record_mtproto_failure(&feedback);
 
         assert!(CF_PROXY_FAIL.active(&cf_route));
@@ -1919,7 +2337,11 @@ mod tests {
         );
 
         let _ = route
-            .cf_worker("149.154.167.151", "тест динамического media DC")
+            .cf_worker(
+                "149.154.167.151",
+                "тест динамического media DC",
+                super::Instant::now() + Duration::from_secs(10),
+            )
             .await;
 
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -1940,21 +2362,93 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hedge_waiter_gets_a_slot_after_an_active_probe_finishes() {
-        let _guard = HEDGE_TEST_LOCK.lock().await;
-        let active = HedgePermit::try_acquire(1).expect("первый hedge должен получить слот");
-        let waiter = tokio::spawn(async { HedgePermit::acquire(1).await });
-        tokio::task::yield_now().await;
-        assert!(
-            !waiter.is_finished(),
-            "ожидающий hedge не должен обойти лимит"
+    async fn явное_отключение_direct_wss_исключает_прямой_маршрут() {
+        let config = Config::try_from_cli_line("--ws-routing hedged --direct-wss=false").unwrap();
+        let runtime = Runtime::new(OutboundConnector::direct());
+        let connection = runtime.stats().connection_started();
+        let route = Route::new(
+            "127.0.0.1:32000".parse().unwrap(),
+            &config,
+            &runtime,
+            2,
+            false,
+            Some(connection.telemetry()),
         );
+        let upstream = super::select_upstream(&route, "127.0.0.1").await;
+        assert!(matches!(upstream, Some(super::Upstream::Tcp(_))));
+        assert_eq!(
+            runtime.stats().snapshot().active_sessions[0].direct_state,
+            "idle"
+        );
+    }
 
-        drop(active);
-        let permit = tokio::time::timeout(Duration::from_secs(1), waiter)
+    #[tokio::test]
+    #[ignore = "требуется изолированный сетевой namespace с портом 80"]
+    #[allow(clippy::result_large_err)]
+    async fn отказ_worker_переключает_на_cf_proxy() {
+        use crate::config::Config;
+        use crate::runtime::Runtime;
+        use tokio::net::TcpListener;
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+
+        let config = Config::try_from_cli_line(
+            "--cf-domain pool.example --cf-worker-domain worker.example --cf-ip 127.0.0.1 --cf-transport plain",
+        ).unwrap();
+        let runtime = Runtime::new(config.outbound_connector())
+            .with_cf_ips(config.cf_ips.clone())
+            .with_cf_transport(config.cf_transport)
+            .with_cf_domain_pool(config.cf_domains.clone(), false, std::path::PathBuf::new())
+            .with_cf_worker_domains(config.cf_worker_domains.clone());
+        let listener = TcpListener::bind("127.0.0.1:80").await.unwrap();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let worker =
+                tokio_tungstenite::accept_hdr_async(tcp, |request: &Request, _: Response| {
+                    assert_eq!(request.headers()["Host"], "worker.example");
+                    assert_eq!(
+                        request.uri().query(),
+                        Some("dst=149.154.167.51&dc=2&media=0")
+                    );
+                    Err(tokio_tungstenite::tungstenite::http::Response::builder()
+                        .status(503)
+                        .body(Some("Worker недоступен".to_owned()))
+                        .unwrap())
+                })
+                .await;
+            assert!(worker.is_err());
+            let (tcp, _) = listener.accept().await.unwrap();
+            let _ws = tokio_tungstenite::accept_hdr_async(
+                tcp,
+                |request: &Request, mut response: Response| {
+                    assert_eq!(request.headers()["Host"], "kws2.pool.example");
+                    response
+                        .headers_mut()
+                        .insert("Sec-WebSocket-Protocol", "binary".parse().unwrap());
+                    Ok(response)
+                },
+            )
             .await
-            .expect("освобождённый hedge-слот должен разбудить ожидающий запрос")
-            .expect("задача hedge не должна паниковать");
-        drop(permit);
+            .unwrap();
+        });
+        let route = Route::new(
+            "127.0.0.1:32000".parse().unwrap(),
+            &config,
+            &runtime,
+            2,
+            false,
+            None,
+        );
+        let upstream = tokio::time::timeout(
+            Duration::from_secs(4),
+            super::select_upstream(&route, "149.154.167.51"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let super::Upstream::Ws { feedback, .. } = upstream else {
+            panic!("ожидался CF Proxy")
+        };
+        assert_eq!(feedback.edge().unwrap().0, "kws2.pool.example");
+        server.await.unwrap();
     }
 }

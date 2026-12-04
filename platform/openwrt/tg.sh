@@ -787,8 +787,10 @@ z2k_ow_tg_nft_apply() {
         nft add rule "$Z2K_TG_NFT_FAMILY" "$Z2K_TG_NFT_TABLE" "$Z2K_TG_CHAIN_PRE" \
             tcp dport "$_port" ip6 daddr "@$Z2K_TG_SET6" counter redirect to ":$Z2K_TG_PORT" || return 1
     done
-    # Исходящие WSS/CF/TCP-сокеты Rust помечены меткой z2k DESYNC, поэтому их
-    # соединения обходят это перенаправление OUTPUT и путь NFQUEUE.
+    # Исходящие сокеты прокси обходят повторный REDIRECT, сохраняя обработку
+    # через общую NFQUEUE z2ow. Метка пакетов DESYNC остаётся отдельной.
+    nft add rule "$Z2K_TG_NFT_FAMILY" "$Z2K_TG_NFT_TABLE" "$Z2K_TG_CHAIN_OUT" \
+        meta mark '&' 0x10000000 == 0x10000000 counter return || return 1
     nft add rule "$Z2K_TG_NFT_FAMILY" "$Z2K_TG_NFT_TABLE" "$Z2K_TG_CHAIN_OUT" \
         meta mark 0x40000000 return || return 1
     if [ "$_manifest_mode" = dynamic ]; then
@@ -1007,6 +1009,8 @@ z2k_ow_tg_nft_verify() {
         done
     fi
     _out=$(nft list chain "$Z2K_TG_NFT_FAMILY" "$Z2K_TG_NFT_TABLE" "$Z2K_TG_CHAIN_OUT" 2>/dev/null)
+    printf '%s\n' "$_out" | tr -s ' ' | grep -Eq 'meta mark & 0x10000000 == 0x10000000 counter( packets [0-9]+ bytes [0-9]+)? return' || {
+        Z2K_TG_NFT_DRIFT_REDIRECT=1; return 1; }
     printf '%s\n' "$_out" | tr -s ' ' | grep -qF 'meta mark 0x40000000 return' || {
         Z2K_TG_NFT_DRIFT_REDIRECT=1; return 1; }
     _out=$(nft list chain "$Z2K_TG_NFT_FAMILY" "$Z2K_TG_NFT_TABLE" "$Z2K_TG_CHAIN_IN" 2>/dev/null)

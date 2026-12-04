@@ -1,14 +1,18 @@
-//! WebSocket client for Telegram DC connections.
+//! WebSocket-клиент для соединений с узлами Telegram DC.
 //!
-//! Telegram exposes WebSocket endpoints at `wss://kwsN.web.telegram.org/apiws`
-//! (where N is the DC id).  The proxy connects TCP to the configured **IP**
-//! while using the **domain** as the TLS SNI / HTTP Host, matching the Python
-//! reference implementation.
+//! Telegram предоставляет WebSocket-endpoint `wss://kwsN.web.telegram.org/apiws`,
+//! где N — номер DC. Прокси устанавливает TCP-соединение с заданным **IP**,
+//! а в TLS SNI и HTTP Host указывает **домен**, как в эталонной реализации на Python.
 //!
-//! DC numbers that don't have dedicated WebSocket hostnames (e.g. DC 203, the
-//! test DC) are remapped to their canonical counterpart via
-//! `config::websocket_dc()` before the domain is constructed, so the TLS
-//! certificate presented by Telegram's servers remains valid.
+//! Для пула CF-прокси (`kwsN.<zone>`, `kwsN-1.<zone>`) TLS SNI — базовый домен
+//! зоны `<zone>`, а HTTP Host остаётся полным `kwsN.<zone>`: с 16.11.2026 сети
+//! массово фильтруют `kwsN` в открытом ClientHello. Прямой Telegram и CF Worker
+//! сохраняют полное имя в SNI.
+//!
+//! Номера DC без собственного имени WebSocket (например, тестовый DC 203)
+//! перед построением домена преобразуются в соответствующий стандартный номер
+//! через `config::websocket_dc()`. Так сертификат TLS сервера Telegram остаётся
+//! действительным.
 //!
 //! Сертификаты TLS всегда проверяются по встроенному хранилищу WebPKI.
 
@@ -16,13 +20,13 @@ use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::hash::Hash;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::config::websocket_dc;
+use crate::config::{CfTransportMode, websocket_dc};
 use crate::outbound::OutboundConnector;
 
 use futures_util::{SinkExt, StreamExt, stream::FuturesUnordered};
@@ -37,7 +41,7 @@ use tungstenite::Error as WsError;
 use tungstenite::Message;
 use tungstenite::protocol::WebSocketConfig;
 
-/// A live WebSocket connection to a Telegram DC.
+/// Открытое WebSocket-соединение с узлом Telegram DC.
 pub type TgWsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 type CandidateFuture<'a, T, E> = Pin<Box<dyn Future<Output = (String, Result<T, E>)> + Send + 'a>>;
@@ -59,7 +63,7 @@ fn queue_ws_candidate<'a, T, E, F, Fut>(
 
 pub(crate) async fn race_ws_candidates<'a, T, E, F, Fut>(
     domains: Vec<String>,
-    hedge_delay: Duration,
+    hedge_delay: impl Into<Option<Duration>>,
     connect: F,
     should_stop: impl Fn(&[(String, E)]) -> bool + Send,
 ) -> (Option<(String, T)>, Vec<(String, E)>)
@@ -75,7 +79,8 @@ where
         queue_ws_candidate(domain, &mut pending, &connect);
     }
 
-    let delay = tokio::time::sleep(hedge_delay);
+    let hedge_delay = hedge_delay.into();
+    let delay = tokio::time::sleep(hedge_delay.unwrap_or_default());
     tokio::pin!(delay);
     let mut hedge_started = false;
     let mut failures = Vec::new();
@@ -105,7 +110,7 @@ where
                     }
                 }
             }
-            _ = &mut delay, if !hedge_started && pending.len() < 2 && !remaining.is_empty() => {
+            _ = &mut delay, if hedge_delay.is_some() && !hedge_started && pending.len() < 2 && !remaining.is_empty() => {
                 hedge_started = true;
                 if let Some(domain) = remaining.pop_front() {
                     queue_ws_candidate(domain, &mut pending, &connect);
@@ -137,22 +142,28 @@ where
     .await
 }
 
-/// Suffix that marks a media DC in log lines (`DC2` vs `DC2m`).
+/// Суффикс медиасервера в журнале (`DC2` или `DC2m`).
 ///
-/// Every DC is logged together with its media flag, so this keeps the format
-/// arguments readable at the ~30 call sites across the proxy.
+/// В журнале указывается признак медиасервера для каждого DC; эта функция
+/// упрощает форматирование примерно в 30 местах прокси.
 pub(crate) fn media_tag(is_media: bool) -> &'static str {
     if is_media { "m" } else { "" }
 }
 
-// ─── Preferred Cloudflare edge IPs (--cf-ip) ─────────────────────────────────
+// ─── Предпочтительные IP-адреса Cloudflare (--cf-ip) ──────────────────────────
 
-/// Round-robin counter for `--cf-ip`, shared by every dial site so the load
-/// spreads across the preferred edges instead of hammering the first one.
+/// Общий счётчик циклического выбора для `--cf-ip`, чтобы распределять нагрузку
+/// между узлами Cloudflare, а не направлять её только на первый адрес.
 static CF_IP_ROTATION: AtomicUsize = AtomicUsize::new(0);
 
+struct Cooldown {
+    until: Instant,
+    forget_after: Instant,
+    failures: u8,
+}
+
 pub(crate) struct CooldownMap<K> {
-    entries: StdMutex<Option<HashMap<K, Instant>>>,
+    entries: StdMutex<Option<HashMap<K, Cooldown>>>,
 }
 
 impl<K: Eq + Hash> CooldownMap<K> {
@@ -162,24 +173,80 @@ impl<K: Eq + Hash> CooldownMap<K> {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn clear_all(&self) {
+        if let Some(entries) = &mut *self.entries.lock().unwrap() {
+            entries.clear();
+        }
+    }
+
     pub(crate) fn set(&self, key: K, cooldown: Duration)
+    where
+        K: Clone,
+    {
+        self.update(key, cooldown, false, false);
+    }
+
+    pub(crate) fn fail(&self, key: K, cooldown: Duration)
+    where
+        K: Clone,
+    {
+        self.update(key, cooldown, true, false);
+    }
+
+    pub(crate) fn extend(&self, key: K, cooldown: Duration)
+    where
+        K: Clone,
+    {
+        self.update(key, cooldown, false, true);
+    }
+
+    fn update(&self, key: K, cooldown: Duration, adaptive: bool, extend_only: bool)
     where
         K: Clone,
     {
         let mut entries = self.entries.lock().unwrap();
         let entries = entries.get_or_insert_with(HashMap::new);
         let now = Instant::now();
-        entries.retain(|_, until| now < *until);
-        if entries.len() >= 512
-            && !entries.contains_key(&key)
-            && let Some(oldest) = entries
-                .iter()
-                .min_by_key(|(_, until)| *until)
-                .map(|(key, _)| key.clone())
-        {
-            entries.remove(&oldest);
+        if entries.len() >= 512 && !entries.contains_key(&key) {
+            entries.retain(|_, entry| now < entry.forget_after);
+            if entries.len() >= 512
+                && let Some(oldest) = entries
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.forget_after)
+                    .map(|(key, _)| key.clone())
+            {
+                entries.remove(&oldest);
+            }
         }
-        entries.insert(key, now + cooldown);
+        let failures = if adaptive {
+            entries
+                .get(&key)
+                .filter(|entry| now < entry.forget_after)
+                .map_or(1, |entry| (entry.failures + 1).min(6))
+        } else {
+            0
+        };
+        let delay = if failures > 0 {
+            let cap = cooldown.max(Duration::from_secs(120));
+            let delay = cooldown.saturating_mul(1 << (failures - 1));
+            let jitter_ms = (delay.as_millis() / 4).min(5_000) as u64;
+            (delay + Duration::from_millis(rand::random_range(0..=jitter_ms))).min(cap)
+        } else {
+            cooldown
+        };
+        let until = now + delay;
+        if extend_only && entries.get(&key).is_some_and(|entry| entry.until >= until) {
+            return;
+        }
+        entries.insert(
+            key,
+            Cooldown {
+                until,
+                forget_after: until + Duration::from_secs(120),
+                failures,
+            },
+        );
     }
 
     pub(crate) fn clear<Q>(&self, key: &Q)
@@ -199,7 +266,7 @@ impl<K: Eq + Hash> CooldownMap<K> {
     {
         let entries = self.entries.lock().unwrap();
         match entries.as_ref().and_then(|entries| entries.get(key)) {
-            Some(&until) => Instant::now() < until,
+            Some(entry) => Instant::now() < entry.until,
             None => false,
         }
     }
@@ -213,7 +280,8 @@ impl<K: Eq + Hash> CooldownMap<K> {
             .lock()
             .unwrap()
             .as_ref()
-            .is_some_and(|entries| entries.contains_key(key))
+            .and_then(|entries| entries.get(key))
+            .is_some_and(|entry| Instant::now() < entry.forget_after)
     }
 }
 
@@ -256,20 +324,33 @@ impl<K: Eq + Hash> Drop for ProbeGuard<'_, K> {
 type CfEdgeRouteKey = (IpAddr, String, String);
 
 static CF_EDGE_TLS_FAIL: CooldownMap<CfEdgeRouteKey> = CooldownMap::new();
+static CF_EDGE_MTPROTO_FAIL: CooldownMap<CfEdgeRouteKey> = CooldownMap::new();
 static CF_EDGE_PREFERRED: OnceLock<StdMutex<HashMap<String, (IpAddr, Instant)>>> = OnceLock::new();
+#[cfg(target_os = "linux")]
+pub(crate) fn network_changed() {
+    CF_EDGE_TLS_FAIL.clear_all();
+    CF_EDGE_MTPROTO_FAIL.clear_all();
+    if let Some(preferred) = CF_EDGE_PREFERRED.get() {
+        preferred.lock().unwrap().clear();
+    }
+}
+
 const CF_EDGE_PREFERENCE_TTL: Duration = Duration::from_secs(120);
 const CF_EDGE_HEDGE_DELAY: Duration = Duration::from_millis(125);
 
-/// Cloudflare-specific dial settings shared by proxy, Worker, and pool paths.
+/// Настройки соединения с Cloudflare, общие для proxy, Worker и списка доменов.
 #[derive(Clone, Copy)]
 pub struct CfDialOpts<'a> {
     pub cf_ips: &'a [IpAddr],
     pub fail_cooldown: Duration,
+    /// Транспорт CF Proxy и Worker: auto/plain/tls.
+    pub transport: CfTransportMode,
+    /// `TG_CA_BUNDLE` для проверки сертификатов DoH, как C `tg_tls_client_context`.
+    pub ca_bundle: Option<&'a std::path::Path>,
 }
 
-/// Starting index for one logical Cloudflare connection. Every configured IP
-/// is still tried before failure; rotating only spreads which one gets first
-/// chance.
+/// Начальный индекс для одного логического соединения с Cloudflare. До отказа
+/// проверяются все заданные IP; ротация меняет лишь адрес первой попытки.
 fn cf_ip_start(ips: &[IpAddr]) -> usize {
     if ips.len() <= 1 {
         return 0;
@@ -290,23 +371,17 @@ fn cf_ip_attempts(
         entries
             .as_ref()
             .and_then(|entries| entries.get(&(*ip, domain.to_string(), route_scope.to_string())))
-            .is_some_and(|&until| now < until)
+            .is_some_and(|entry| now < entry.until)
     };
-    let all_cooling = ips.iter().all(is_cooling);
-    let limit = if all_cooling { 1 } else { ips.len() };
     let mut ordered = (0..ips.len())
         .map(move |offset| ips[(first + offset) % ips.len()])
         .collect::<Vec<_>>();
-    if let Some(preferred) = preferred_cf_edge(domain)
+    if let Some(preferred) = preferred_cf_edge(&format!("{domain};{route_scope}"))
         && let Some(position) = ordered.iter().position(|ip| *ip == preferred)
     {
         ordered.swap(0, position);
     }
-    ordered
-        .into_iter()
-        .filter(|ip| all_cooling || !is_cooling(ip))
-        .take(limit)
-        .collect()
+    ordered.into_iter().filter(|ip| !is_cooling(ip)).collect()
 }
 
 fn preferred_cf_edge(domain: &str) -> Option<IpAddr> {
@@ -342,15 +417,53 @@ fn remember_cf_edge(domain: &str, ip: IpAddr) {
     entries.insert(domain.to_string(), (ip, now));
 }
 
-/// WebSocket domains for a given DC.
+pub(crate) fn ws_peer(ws: &TgWsStream) -> Option<SocketAddr> {
+    match ws.get_ref() {
+        MaybeTlsStream::Plain(tcp) => tcp.peer_addr().ok(),
+        MaybeTlsStream::Rustls(tls) => tls.get_ref().0.peer_addr().ok(),
+        _ => None,
+    }
+}
+
+pub(crate) fn cf_proxy_scope(dc: u32, is_media: bool) -> String {
+    format!("dc={dc};media={is_media};transport=cf-proxy")
+}
+
+pub(crate) fn cf_worker_scope(dc: u32, is_media: bool, dst: &str) -> String {
+    format!("dc={dc};media={is_media};dst={dst};transport=cf-worker")
+}
+
+pub(crate) fn confirm_cf_ws(host: &str, scope: &str, peer: SocketAddr) {
+    let scope = format!("{scope};tls={}", u8::from(peer.port() == 443));
+    let key = (peer.ip(), host.to_owned(), scope.clone());
+    CF_EDGE_TLS_FAIL.clear(&key);
+    CF_EDGE_MTPROTO_FAIL.clear(&key);
+    remember_cf_edge(&format!("{host};{scope}"), peer.ip());
+}
+
+pub(crate) fn fail_cf_ws(host: &str, scope: &str, peer: SocketAddr, cooldown: Duration) {
+    let scope = format!("{scope};tls={}", u8::from(peer.port() == 443));
+    if let Some(entries) = CF_EDGE_PREFERRED.get() {
+        let mut entries = entries.lock().unwrap();
+        let key = format!("{host};{scope}");
+        if entries
+            .get(&key)
+            .is_some_and(|(preferred, _)| *preferred == peer.ip())
+        {
+            entries.remove(&key);
+        }
+    }
+    CF_EDGE_MTPROTO_FAIL.fail((peer.ip(), host.to_owned(), scope), cooldown);
+}
+
+/// Домены WebSocket для заданного DC.
 ///
-/// Telegram provides two hostnames per DC; trying both increases resilience.
-/// Media DCs prefer the `kwsN-1` variant first.
+/// Telegram предоставляет два имени для каждого DC; проверка обоих повышает
+/// устойчивость. Для медиасерверов сначала используется `kwsN-1`.
 ///
-/// Non-standard DC numbers (e.g. DC 203, the test/alternate DC) are remapped
-/// to their canonical WebSocket DC via `config::websocket_dc()` so that TLS
-/// certificate validation succeeds — Telegram's wildcard cert only covers the
-/// real DC numbers (1-5).
+/// Нестандартные номера (например, тестовый DC 203) преобразуются в стандартный
+/// номер WebSocket через `config::websocket_dc()`. Это необходимо для проверки
+/// сертификата TLS: сертификат Telegram покрывает только рабочие DC 1–5.
 pub fn ws_domains(dc: u32, is_media: bool) -> Vec<String> {
     let effective_dc = websocket_dc(dc);
 
@@ -361,8 +474,8 @@ pub fn ws_domains(dc: u32, is_media: bool) -> Vec<String> {
     )
 }
 
-/// Order a `kws{N}` / `kws{N}-1` record pair by preference: media DCs prefer
-/// the `-1` variant, everything else prefers the base record.
+/// Упорядочить пару записей `kws{N}` и `kws{N}-1`: медиасерверы начинают с `-1`,
+/// остальные — с основной записи.
 fn ordered_records(base: String, dash_one: String, is_media: bool) -> Vec<String> {
     if is_media {
         vec![dash_one, base]
@@ -371,37 +484,39 @@ fn ordered_records(base: String, dash_one: String, is_media: bool) -> Vec<String
     }
 }
 
-/// Outcome of a WebSocket connection attempt.
+/// Результат попытки WebSocket-соединения.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum WsConnectResult {
-    /// Successful WebSocket upgrade.
+    /// WebSocket-соединение установлено.
     Connected(TgWsStream),
-    /// The server returned a redirect (301/302/303/307/308).
-    /// Telegram sometimes does this when WS is unavailable — the caller
-    /// should fall back to direct TCP.
+    /// Сервер вернул перенаправление (301/302/303/307/308).
+    /// Telegram иногда делает это при недоступности WS; вызывающий код должен
+    /// перейти на прямой TCP.
     Redirect(u16),
     /// HTTP-ответ без redirect и без успешного WebSocket upgrade.
     HttpStatus(u16),
+    /// Все edge-адреса уже приостановлены, новой сетевой попытки не было.
+    Cooling,
     /// Системный DNS не смог разрешить имя Cloudflare-хоста.
     DnsFailed(String),
-    /// Any other transport error.
+    /// Другая ошибка транспорта.
     Failed(String),
-    /// The TCP connect ran out the clock: nothing at `ip:443` answered.
+    /// Истёк тайм-аут TCP-подключения: `ip:443` не ответил.
     ///
-    /// Distinct from [`Self::TimedOut`]: the TCP destination did not answer.
+    /// Отличается от [`Self::TimedOut`]: TCP-узел не ответил.
     ConnectTimedOut(String),
-    /// TCP answered, but TLS or the WebSocket upgrade timed out.
+    /// TCP ответил, но истёк тайм-аут TLS или перехода на WebSocket.
     TimedOut,
 }
 
 /// Результат перебора WSS-доменов одного DC.
 pub(crate) struct WsAttempt {
     pub ws: Option<TgWsStream>,
-    /// Every hostname answered with a redirect — Telegram has taken the
-    /// WebSocket path away for this DC rather than the network blocking it.
+    /// Все имена вернули перенаправление: Telegram отключил WebSocket для этого
+    /// DC, а сеть не блокирует его.
     pub all_redirects: bool,
-    /// A TCP connect stalled: nothing at the address answered at all.
+    /// TCP-подключение зависло: адрес не ответил.
     pub connect_timed_out: bool,
 }
 
@@ -431,16 +546,43 @@ impl WsAttempt {
     }
 }
 
-/// Открыть TLS/WSS-соединение к заданному DC IP и домену.
+/// CF принимает TLS-имя зоны, а HTTP Host выбирает DC Telegram.
+///
+/// `kws{dc}.<zone>` и `kws{dc}-1.<zone>` (пул CF-прокси) дают SNI `<zone>`;
+/// прочие имена (CF Worker, прямой Telegram) не меняются. Именно `kwsN`
+/// массово фильтруется в открытом TLS ClientHello с 16.11.2026.
+pub(crate) fn cf_pool_tls_name(host: &str) -> Option<&str> {
+    let (label, zone) = host.split_once('.')?;
+    let label = label.strip_prefix("kws")?;
+    let dc = label.strip_suffix("-1").unwrap_or(label);
+    (!dc.is_empty() && dc.bytes().all(|byte| byte.is_ascii_digit()) && !zone.is_empty())
+        .then_some(zone)
+}
+
+struct WsEndpoint<'a> {
+    domain: &'a str,
+    tls_server_name: Option<&'a str>,
+    path: &'a str,
+    request_binary_subprotocol: bool,
+    use_tls: bool,
+}
+
+/// Открыть WebSocket-соединение к заданному IP и домену.
 async fn connect_ws_with_path(
     ip: &str,
-    domain: &str,
-    path: &str,
-    request_binary_subprotocol: bool,
+    endpoint: WsEndpoint<'_>,
     timeout: Duration,
     outbound: &OutboundConnector,
 ) -> WsConnectResult {
-    let tcp = match outbound.connect(ip, 443, timeout).await {
+    let WsEndpoint {
+        domain,
+        tls_server_name,
+        path,
+        request_binary_subprotocol,
+        use_tls,
+    } = endpoint;
+    let target_port = if use_tls { 443 } else { 80 };
+    let tcp = match outbound.connect(ip, target_port, timeout).await {
         Ok(stream) => stream,
         Err(error) if error.timed_out => {
             crate::stats::global().record_failure("timeout");
@@ -457,12 +599,23 @@ async fn connect_ws_with_path(
     };
     let _ = tcp.set_nodelay(true);
 
-    let request = match websocket_request(domain, path, request_binary_subprotocol) {
+    let request = match websocket_request(domain, path, request_binary_subprotocol, use_tls) {
         Ok(request) => request,
         Err(error) => return WsConnectResult::Failed(error),
     };
 
-    match tokio::time::timeout(timeout, tls_handshake_and_upgrade(tcp, request)).await {
+    let attempt = async {
+        if !use_tls {
+            return plain_handshake_and_upgrade(tcp, request).await;
+        }
+        match tls_server_name {
+            Some(server_name) => {
+                tls_handshake_and_upgrade_with_name(tcp, request, server_name).await
+            }
+            None => tls_handshake_and_upgrade(tcp, request).await,
+        }
+    };
+    match tokio::time::timeout(timeout, attempt).await {
         Ok(Ok((ws, response))) if response.status().as_u16() == 101 => {
             crate::stats::global().record_wss_established();
             WsConnectResult::Connected(ws)
@@ -476,22 +629,20 @@ async fn connect_ws_with_path(
             record_http_failure(response.status().as_u16());
             WsConnectResult::HttpStatus(response.status().as_u16())
         }
-        Ok(Err(WsError::Http(response)))
-            if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) =>
-        {
-            WsConnectResult::Redirect(response.status().as_u16())
+        Ok(Err(WsUpgradeError::Http(status @ (301 | 302 | 303 | 307 | 308)))) => {
+            WsConnectResult::Redirect(status)
         }
-        Ok(Err(WsError::Http(response))) => {
-            record_http_failure(response.status().as_u16());
-            WsConnectResult::HttpStatus(response.status().as_u16())
+        Ok(Err(WsUpgradeError::Http(status))) => {
+            record_http_failure(status);
+            WsConnectResult::HttpStatus(status)
         }
-        Ok(Err(WsError::Tls(_))) => {
+        Ok(Err(WsUpgradeError::Tls)) => {
             crate::stats::global().record_failure("tls");
             WsConnectResult::Failed("ошибка TLS handshake".to_string())
         }
-        Ok(Err(error)) => {
+        Ok(Err(WsUpgradeError::Other(error))) => {
             crate::stats::global().record_failure("websocket");
-            WsConnectResult::Failed(error.to_string())
+            WsConnectResult::Failed(error)
         }
         Err(_) => {
             crate::stats::global().record_failure("timeout");
@@ -512,11 +663,13 @@ fn websocket_request(
     domain: &str,
     path: &str,
     request_binary_subprotocol: bool,
+    use_tls: bool,
 ) -> Result<tungstenite::http::Request<()>, String> {
-    let url = format!("wss://{domain}{path}");
+    let scheme = if use_tls { "wss" } else { "ws" };
+    let url = format!("{scheme}://{domain}{path}");
     let mut request = url
         .into_client_request()
-        .map_err(|error| format!("bad URL: {error}"))?;
+        .map_err(|error| format!("некорректный URL: {error}"))?;
     let headers = request.headers_mut();
     if request_binary_subprotocol {
         headers.insert("Sec-WebSocket-Protocol", HeaderValue::from_static("binary"));
@@ -547,6 +700,11 @@ pub(crate) async fn connect_probe_ws(
         domain,
         path,
         request_binary_subprotocol,
+        if request_binary_subprotocol && !domain.ends_with(".web.telegram.org") {
+            cf_pool_tls_name(domain).unwrap_or(domain)
+        } else {
+            domain
+        },
         443,
         timeout,
         outbound,
@@ -555,12 +713,106 @@ pub(crate) async fn connect_probe_ws(
     .await
 }
 
+pub(crate) async fn connect_probe_plain_ws(
+    ip: &str,
+    domain: &str,
+    path: &str,
+    request_binary_subprotocol: bool,
+    timeout: Duration,
+    outbound: &OutboundConnector,
+) -> Result<(TgWsStream, WsProbeTiming), WsProbeError> {
+    let mut timing = WsProbeTiming::default();
+    let started = Instant::now();
+    let tcp = match tokio::time::timeout(timeout, outbound.connect(ip, 80, timeout)).await {
+        Ok(Ok(tcp)) => tcp,
+        Ok(Err(error)) => {
+            return Err(WsProbeError {
+                phase: if error.dns_failed { "dns" } else { "tcp" },
+                reason: error.to_string(),
+                http_status: None,
+                timing,
+            });
+        }
+        Err(_) => {
+            return Err(WsProbeError {
+                phase: "tcp",
+                reason: "истёк тайм-аут TCP connect".to_string(),
+                http_status: None,
+                timing,
+            });
+        }
+    };
+    timing.tcp_ms = Some(elapsed_ms(started));
+    let _ = tcp.set_nodelay(true);
+    let request =
+        websocket_request(domain, path, request_binary_subprotocol, false).map_err(|error| {
+            WsProbeError {
+                phase: "websocket",
+                reason: error,
+                http_status: None,
+                timing: timing.clone(),
+            }
+        })?;
+    let started = Instant::now();
+    let stream = MaybeTlsStream::Plain(tcp);
+    match tokio::time::timeout(
+        timeout,
+        tokio_tungstenite::client_async_with_config(request, stream, Some(ws_config())),
+    )
+    .await
+    {
+        Ok(Ok((ws, response))) if response.status().as_u16() == 101 => {
+            timing.websocket_ms = Some(elapsed_ms(started));
+            Ok((ws, timing))
+        }
+        Ok(Ok((_, response))) => {
+            let status = response.status().as_u16();
+            timing.websocket_ms = Some(elapsed_ms(started));
+            Err(WsProbeError {
+                phase: "websocket",
+                reason: format!("сервер ответил HTTP {status}"),
+                http_status: Some(status),
+                timing,
+            })
+        }
+        Ok(Err(WsError::Http(response))) => {
+            let status = response.status().as_u16();
+            timing.websocket_ms = Some(elapsed_ms(started));
+            Err(WsProbeError {
+                phase: "websocket",
+                reason: format!("сервер ответил HTTP {status}"),
+                http_status: Some(status),
+                timing,
+            })
+        }
+        Ok(Err(error)) => {
+            timing.websocket_ms = Some(elapsed_ms(started));
+            Err(WsProbeError {
+                phase: "websocket",
+                reason: error.to_string(),
+                http_status: None,
+                timing,
+            })
+        }
+        Err(_) => {
+            timing.websocket_ms = Some(elapsed_ms(started));
+            Err(WsProbeError {
+                phase: "websocket",
+                reason: "истёк тайм-аут WebSocket upgrade".to_string(),
+                http_status: None,
+                timing,
+            })
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn connect_probe_ws_with_config(
     ip: &str,
     domain: &str,
     path: &str,
     request_binary_subprotocol: bool,
+    server_name: &str,
     target_port: u16,
     timeout: Duration,
     outbound: &OutboundConnector,
@@ -591,12 +843,13 @@ async fn connect_probe_ws_with_config(
     timing.tcp_ms = Some(elapsed_ms(started));
     let _ = tcp.set_nodelay(true);
 
-    let server_name = ServerName::try_from(domain.to_string()).map_err(|error| WsProbeError {
-        phase: "tls",
-        reason: format!("неверное имя TLS-сервера: {error}"),
-        http_status: None,
-        timing: timing.clone(),
-    })?;
+    let server_name =
+        ServerName::try_from(server_name.to_string()).map_err(|error| WsProbeError {
+            phase: "tls",
+            reason: format!("неверное имя TLS-сервера: {error}"),
+            http_status: None,
+            timing: timing.clone(),
+        })?;
     let started = Instant::now();
     let tls_stream = match tokio::time::timeout(
         timeout,
@@ -624,14 +877,15 @@ async fn connect_probe_ws_with_config(
     };
     timing.tls_ms = Some(elapsed_ms(started));
 
-    let request = websocket_request(domain, path, request_binary_subprotocol).map_err(|error| {
-        WsProbeError {
-            phase: "websocket",
-            reason: error,
-            http_status: None,
-            timing: timing.clone(),
-        }
-    })?;
+    let request =
+        websocket_request(domain, path, request_binary_subprotocol, true).map_err(|error| {
+            WsProbeError {
+                phase: "websocket",
+                reason: error,
+                http_status: None,
+                timing: timing.clone(),
+            }
+        })?;
     let started = Instant::now();
     let stream = MaybeTlsStream::Rustls(tls_stream);
     let (ws, _response) = match tokio::time::timeout(
@@ -687,24 +941,26 @@ async fn connect_probe_ws_with_config(
 fn elapsed_ms(started: Instant) -> u64 {
     started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
 }
-/// Connect to a Cloudflare hostname through the configured preferred edges.
+/// Подключиться к домену Cloudflare через заданные предпочтительные узлы.
 ///
-/// With no preferred IPs, the hostname is dialled normally and DNS chooses
-/// Cloudflare's anycast edge. With `--cf-ip`, DNS is never used for the TCP
-/// destination: every configured address is attempted, starting at a rotating
-/// offset. `domain` remains the TLS SNI and HTTP `Host` on every attempt.
+/// Если предпочтительные IP не заданы, DNS выбирает anycast-узел Cloudflare.
+/// При `--cf-ip` DNS не используется для TCP-адреса: проверяются все заданные
+/// адреса, начиная с меняющейся позиции. `domain` остаётся TLS SNI и HTTP Host
+/// для каждой попытки.
 #[allow(clippy::too_many_arguments)]
-async fn connect_cf_with_path(
+async fn connect_cf_with_path_mode(
     domain: &str,
     path: &str,
     route_scope: &str,
     request_binary_subprotocol: bool,
+    use_tls: bool,
     timeout: Duration,
     outbound: &OutboundConnector,
     opts: CfDialOpts<'_>,
 ) -> WsConnectResult {
+    let route_scope = format!("{route_scope};tls={}", u8::from(use_tls));
     let ips = if opts.cf_ips.is_empty() {
-        match crate::cf_proxy_doh::resolve_cf_ips(domain, outbound).await {
+        match crate::cf_proxy_doh::resolve_cf_ips(domain, outbound, opts.ca_bundle).await {
             Ok(ips) => ips,
             Err(reason) => {
                 crate::stats::global().record_failure("dns");
@@ -718,9 +974,19 @@ async fn connect_cf_with_path(
         return WsConnectResult::DnsFailed(format!("DNS CF-хоста {domain} не вернул адресов"));
     }
 
+    let ips = ips
+        .into_iter()
+        .filter(|ip| !CF_EDGE_MTPROTO_FAIL.active(&(*ip, domain.to_owned(), route_scope.clone())))
+        .collect::<Vec<_>>();
+    if ips.is_empty() {
+        return WsConnectResult::Cooling;
+    }
     let first = cf_ip_start(&ips);
     let cooldowns = &CF_EDGE_TLS_FAIL;
-    let route_ips = cf_ip_attempts(&ips, first, domain, route_scope, cooldowns);
+    let route_ips = cf_ip_attempts(&ips, first, domain, &route_scope, cooldowns);
+    if route_ips.is_empty() {
+        return WsConnectResult::Cooling;
+    }
     let candidates = route_ips
         .iter()
         .map(ToString::to_string)
@@ -728,19 +994,29 @@ async fn connect_cf_with_path(
     let domain_owned = domain.to_string();
     let path_owned = path.to_string();
     let route_scope_owned = route_scope.to_string();
+    let tls_server_name = if use_tls && request_binary_subprotocol {
+        cf_pool_tls_name(domain).map(str::to_owned)
+    } else {
+        None
+    };
     let (winner, failures) = race_ws_candidates(
         candidates,
         CF_EDGE_HEDGE_DELAY,
         move |target| {
             let domain = domain_owned.clone();
             let path = path_owned.clone();
+            let tls_server_name = tls_server_name.clone();
             let outbound = outbound;
             async move {
                 match connect_ws_with_path(
                     &target,
-                    &domain,
-                    &path,
-                    request_binary_subprotocol,
+                    WsEndpoint {
+                        domain: &domain,
+                        tls_server_name: tls_server_name.as_deref(),
+                        path: &path,
+                        request_binary_subprotocol,
+                        use_tls,
+                    },
                     timeout,
                     outbound,
                 )
@@ -759,14 +1035,6 @@ async fn connect_cf_with_path(
     )
     .await;
 
-    if let Some((target, ws)) = winner
-        && let Ok(ip) = target.parse::<IpAddr>()
-    {
-        cooldowns.clear(&(ip, domain.to_string(), route_scope.to_string()));
-        remember_cf_edge(domain, ip);
-        return WsConnectResult::Connected(ws);
-    }
-
     let mut last_non_redirect = None;
     let mut last_redirect = None;
     for (target, result) in failures {
@@ -781,7 +1049,9 @@ async fn connect_cf_with_path(
             }
             WsConnectResult::HttpStatus(429) => {
                 cooldowns.clear(&route_key);
-                return WsConnectResult::HttpStatus(429);
+                if winner.is_none() {
+                    return WsConnectResult::HttpStatus(429);
+                }
             }
             WsConnectResult::HttpStatus(code) => {
                 cooldowns.clear(&route_key);
@@ -792,21 +1062,25 @@ async fn connect_cf_with_path(
                 last_non_redirect = Some(WsConnectResult::DnsFailed(reason));
             }
             WsConnectResult::Failed(reason) => {
-                cooldowns.set(route_key, opts.fail_cooldown);
+                cooldowns.fail(route_key, opts.fail_cooldown);
                 last_non_redirect = Some(WsConnectResult::Failed(reason));
             }
             WsConnectResult::TimedOut => {
-                cooldowns.set(route_key, opts.fail_cooldown);
+                cooldowns.fail(route_key, opts.fail_cooldown);
                 last_non_redirect = Some(WsConnectResult::TimedOut);
             }
             WsConnectResult::ConnectTimedOut(reason) => {
-                cooldowns.set(route_key, opts.fail_cooldown);
+                cooldowns.fail(route_key, opts.fail_cooldown);
                 last_non_redirect = Some(WsConnectResult::ConnectTimedOut(reason));
             }
-            WsConnectResult::Connected(_) => {
+            WsConnectResult::Cooling | WsConnectResult::Connected(_) => {
                 unreachable!("race returns successful streams separately")
             }
         }
+    }
+
+    if let Some((_, ws)) = winner {
+        return WsConnectResult::Connected(ws);
     }
 
     last_non_redirect.unwrap_or_else(|| {
@@ -814,29 +1088,214 @@ async fn connect_cf_with_path(
     })
 }
 
-#[allow(clippy::result_large_err)]
+/// Задержка TLS-попытки при auto-режиме: plain WS на порту 80 стартует сразу,
+/// TLS подключается параллельно, если порт 80 не дал рабочий маршрут.
+const CF_PLAIN_TLS_HEDGE_DELAY: Duration = Duration::from_millis(500);
+
+async fn connect_cf_with_path(
+    domain: &str,
+    path: &str,
+    route_scope: &str,
+    request_binary_subprotocol: bool,
+    timeout: Duration,
+    outbound: &OutboundConnector,
+    opts: CfDialOpts<'_>,
+) -> WsConnectResult {
+    match opts.transport {
+        CfTransportMode::Tls => {
+            connect_cf_with_path_mode(
+                domain,
+                path,
+                route_scope,
+                request_binary_subprotocol,
+                true,
+                timeout,
+                outbound,
+                opts,
+            )
+            .await
+        }
+        CfTransportMode::Plain => {
+            connect_cf_with_path_mode(
+                domain,
+                path,
+                route_scope,
+                request_binary_subprotocol,
+                false,
+                timeout,
+                outbound,
+                opts,
+            )
+            .await
+        }
+        CfTransportMode::Auto => {
+            let plain = connect_cf_with_path_mode(
+                domain,
+                path,
+                route_scope,
+                request_binary_subprotocol,
+                false,
+                timeout,
+                outbound,
+                opts,
+            );
+            let tls = connect_cf_with_path_mode(
+                domain,
+                path,
+                route_scope,
+                request_binary_subprotocol,
+                true,
+                timeout,
+                outbound,
+                opts,
+            );
+            let tls_proven = preferred_cf_edge(&format!("{domain};{route_scope};tls=1")).is_some();
+            let plain_proven =
+                preferred_cf_edge(&format!("{domain};{route_scope};tls=0")).is_some();
+            if !plain_proven && (tls_proven || !request_binary_subprotocol) {
+                race_cf_transports(tls, plain, CF_PLAIN_TLS_HEDGE_DELAY).await
+            } else {
+                race_cf_transports(plain, tls, CF_PLAIN_TLS_HEDGE_DELAY).await
+            }
+        }
+    }
+}
+
+async fn race_cf_transports(
+    preferred: impl Future<Output = WsConnectResult>,
+    backup: impl Future<Output = WsConnectResult>,
+    delay: Duration,
+) -> WsConnectResult {
+    tokio::pin!(preferred, backup);
+    tokio::select! {
+        first = &mut preferred => return cf_transport_result(first, backup).await,
+        _ = tokio::time::sleep(delay) => {}
+    }
+    tokio::select! {
+        first = &mut preferred => cf_transport_result(first, backup).await,
+        first = &mut backup => cf_transport_result(first, preferred).await,
+    }
+}
+
+async fn cf_transport_result(
+    first: WsConnectResult,
+    other: impl Future<Output = WsConnectResult>,
+) -> WsConnectResult {
+    if matches!(first, WsConnectResult::Connected(_)) {
+        return first;
+    }
+    let second = other.await;
+    match (&first, &second) {
+        (_, WsConnectResult::Connected(_) | WsConnectResult::HttpStatus(429)) => second,
+        (WsConnectResult::HttpStatus(429), _) => first,
+        (_, WsConnectResult::Redirect(_)) if !matches!(first, WsConnectResult::Redirect(_)) => {
+            first
+        }
+        _ => second,
+    }
+}
+
 async fn tls_handshake_and_upgrade<R>(
     tcp: TcpStream,
     request: R,
-) -> Result<(TgWsStream, tungstenite::handshake::client::Response), WsError>
+) -> Result<(TgWsStream, tungstenite::handshake::client::Response), WsUpgradeError>
 where
     R: IntoClientRequest + Unpin,
 {
     let connector = Connector::Rustls(verifying_rustls_config());
-    client_async_tls_with_config(request, tcp, Some(ws_config()), Some(connector)).await
+    client_async_tls_with_config(request, tcp, Some(ws_config()), Some(connector))
+        .await
+        .map_err(WsUpgradeError::from)
 }
-/// Ceiling for one incoming WebSocket frame and its reassembled message.
+
+/// Plain WebSocket по TCP без TLS: CF proxy на внешнем порту 80.
 ///
-/// Tungstenite otherwise permits 16 MiB frames and 64 MiB messages, while its
-/// input buffer retains the largest capacity reached by a connection. Telegram
-/// media parts are at most 1 MiB, so 4 MiB leaves protocol headroom without
-/// letting one unusual frame park tens of megabytes for the session lifetime.
+/// TLS-проверка не ослабляется: это отдельный транспорт для сетей, где
+/// TLS-рукопожатие с CF-доменами блокируется, а MTProto остаётся зашифрованным.
+async fn plain_handshake_and_upgrade<R>(
+    tcp: TcpStream,
+    request: R,
+) -> Result<(TgWsStream, tungstenite::handshake::client::Response), WsUpgradeError>
+where
+    R: IntoClientRequest + Unpin,
+{
+    tokio_tungstenite::client_async_with_config(
+        request,
+        MaybeTlsStream::Plain(tcp),
+        Some(ws_config()),
+    )
+    .await
+    .map_err(WsUpgradeError::from)
+}
+
+/// Ошибка TLS/WebSocket-upgrade: слой TLS отделён от HTTP-ответа и прочих сбоев.
+#[derive(Debug)]
+enum WsUpgradeError {
+    Http(u16),
+    Tls,
+    Other(String),
+}
+
+impl From<WsError> for WsUpgradeError {
+    fn from(error: WsError) -> Self {
+        match error {
+            WsError::Http(response) => Self::Http(response.status().as_u16()),
+            WsError::Tls(_) => Self::Tls,
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+/// TLS с явным именем зоны (SNI и проверка сертификата), тогда как HTTP
+/// Host/URI берутся из запроса — полный `kwsN.<zone>`.
+async fn tls_handshake_and_upgrade_with_name(
+    tcp: TcpStream,
+    request: tungstenite::http::Request<()>,
+    server_name: &str,
+) -> Result<(TgWsStream, tungstenite::handshake::client::Response), WsUpgradeError> {
+    tls_handshake_and_upgrade_with_name_and_config(
+        tcp,
+        request,
+        server_name,
+        verifying_rustls_config(),
+    )
+    .await
+}
+
+async fn tls_handshake_and_upgrade_with_name_and_config(
+    tcp: TcpStream,
+    request: tungstenite::http::Request<()>,
+    server_name: &str,
+    config: Arc<rustls::ClientConfig>,
+) -> Result<(TgWsStream, tungstenite::handshake::client::Response), WsUpgradeError> {
+    let server_name =
+        ServerName::try_from(server_name.to_string()).map_err(|_| WsUpgradeError::Tls)?;
+    let connector = tokio_rustls::TlsConnector::from(config);
+    let tls = connector
+        .connect(server_name, tcp)
+        .await
+        .map_err(|_| WsUpgradeError::Tls)?;
+    tokio_tungstenite::client_async_with_config(
+        request,
+        MaybeTlsStream::Rustls(tls),
+        Some(ws_config()),
+    )
+    .await
+    .map_err(WsUpgradeError::from)
+}
+
+/// Верхний размер входного WebSocket-кадра и собранного сообщения.
+///
+/// По умолчанию Tungstenite допускает кадры до 16 МиБ и сообщения до 64 МиБ;
+/// входной буфер сохраняет максимальную ёмкость, достигнутую соединением.
+/// Части медиа Telegram не превышают 1 МиБ, поэтому предел 4 МиБ оставляет
+/// запас протоколу и не удерживает десятки мегабайт из-за необычного кадра.
 const WS_MAX_FRAME: usize = 4 * 1024 * 1024;
 
-/// Target size of tungstenite's per-connection write buffer.
+/// Целевой размер буфера записи Tungstenite для одного соединения.
 ///
-/// Every send in the bridge is awaited and flushed before the next message, so
-/// the default 128 KiB batching target only increases the retained footprint.
+/// Мост ожидает отправки и очистки буфера перед следующим сообщением, поэтому
+/// стандартная цель пакетирования 128 КиБ только увеличивает занимаемую память.
 const WS_WRITE_BUFFER: usize = 16 * 1024;
 /// Предел исходящей очереди: один MTProto-пакет максимального размера и запас.
 const WS_MAX_WRITE_BUFFER: usize = WS_MAX_FRAME + WS_WRITE_BUFFER;
@@ -851,10 +1310,10 @@ fn ws_config() -> WebSocketConfig {
     }
 }
 
-/// Path used by the Cloudflare Worker TCP-tunnel mode.
+/// Путь для режима TCP-туннеля Cloudflare Worker.
 ///
-/// The Worker accepts a WebSocket at `/apiws`, opens a raw TCP connection to
-/// `dst:443`, and forwards every WebSocket message payload as TCP bytes.
+/// Worker принимает WebSocket на `/apiws`, открывает обычное TCP-соединение
+/// с `dst:443` и пересылает полезные данные каждого сообщения как байты TCP.
 pub fn cf_worker_path(dst: &str, dc: u32, is_media: bool) -> String {
     format!(
         "/apiws?dst={}&dc={}&media={}",
@@ -885,7 +1344,20 @@ pub(crate) async fn connect_ws_for_dc_with_outbound(
                 .acquire()
                 .await
                 .expect("семафор direct WSS неожиданно закрыт");
-            match connect_ws_with_path(&ip, &domain, "/apiws", true, timeout, outbound).await {
+            match connect_ws_with_path(
+                &ip,
+                WsEndpoint {
+                    domain: &domain,
+                    tls_server_name: None,
+                    path: "/apiws",
+                    request_binary_subprotocol: true,
+                    use_tls: true,
+                },
+                timeout,
+                outbound,
+            )
+            .await
+            {
                 WsConnectResult::Connected(ws) => Ok(ws),
                 result => {
                     log_ws_domain_failure(dc, is_media, &domain, &result);
@@ -923,7 +1395,7 @@ pub(crate) async fn connect_ws_for_dc_with_outbound(
 fn log_ws_domain_failure(dc: u32, is_media: bool, domain: &str, result: &WsConnectResult) {
     let media = media_tag(is_media);
     match result {
-        WsConnectResult::Connected(_) => {}
+        WsConnectResult::Connected(_) | WsConnectResult::Cooling => {}
         WsConnectResult::Redirect(code) => warn!(
             "DC{}{}: домен {} ответил кодом HTTP {} (перенаправление)",
             dc, media, domain, code
@@ -983,15 +1455,17 @@ pub(crate) async fn connect_cf_domain_with_outbound_opts(
     timeout: Duration,
     outbound: &OutboundConnector,
     opts: CfDialOpts<'_>,
-) -> WsConnectResult {
+) -> (WsConnectResult, String) {
     let hosts = cf_ws_domains(dc, &[cf_domain.to_string()], is_media);
-    let route_scope = format!("dc={dc};media={is_media};transport=cf-proxy");
+    let route_scope = cf_proxy_scope(dc, is_media);
     let mut last_result = WsConnectResult::Failed("список CF-хостов пуст".to_string());
     for host in hosts {
         let result =
             connect_cf_with_path(&host, "/apiws", &route_scope, true, timeout, outbound, opts)
                 .await;
-        let result = if should_retry_cf_domain(&result) {
+        // Auto уже проверяет plain и TLS; повтор всего хоста только добавил бы
+        // ещё один полный тайм-аут. Явный транспорт сохраняет прежний повтор.
+        let result = if opts.transport != CfTransportMode::Auto && should_retry_cf_domain(&result) {
             debug!(
                 "DC{}{}: повторная попытка CF-хоста {}",
                 dc,
@@ -1006,31 +1480,30 @@ pub(crate) async fn connect_cf_domain_with_outbound_opts(
             result,
             WsConnectResult::Connected(_) | WsConnectResult::HttpStatus(429)
         ) {
-            return result;
+            return (result, host);
         }
         last_result = result;
     }
-    last_result
+    (last_result, String::new())
 }
 
-/// Ordering policy for the Cloudflare connect loop.
+/// Порядок попыток в цикле соединения Cloudflare.
 ///
-/// Each configured domain's `kws{N}` record is attempted twice in a row, and
-/// duplicate domains are skipped.  The second attempt is skipped when the
-/// first ran out the clock — retrying it just buys another full connect
-/// timeout before the fallback chain can move on.
+/// Запись `kws{N}` для каждого домена проверяется дважды подряд, повторяющиеся
+/// домены пропускаются. Вторая попытка отменяется после истечения тайм-аута
+/// первой: повтор добавил бы ещё один полный тайм-аут до перехода к следующему
+/// резервному маршруту.
 ///
-/// That second attempt is load-bearing, not an accident.  It used to happen
-/// implicitly, as the fallback for a missing `kws{N}-1` record, and
-/// deduplicating it away measurably pushed connections into the (often
-/// blocked) TCP fallback: on one tester's network the fallback share nearly
-/// doubled, 5.9% -> 11.4%, each costing a full `--tcp-fallback-timeout`.
+/// Вторая попытка необходима. Раньше она неявно выполнялась вместо отсутствующей
+/// записи `kws{N}-1`; удаление повтора заметно увеличивало долю подключений через
+/// часто заблокированный TCP fallback. В одной сети доля выросла с 5,9% до 11,4%,
+/// добавляя каждому такому соединению полный `--tcp-fallback-timeout`.
 struct CfAttempts<'a> {
     dc: u32,
     domains: &'a [String],
     first_domain: usize,
     next_ordinal: usize,
-    /// The domain just attempted for the first time, until its retry is due.
+    /// Домен, который уже проверен один раз и ожидает повторной попытки.
     pending_retry: Option<usize>,
 }
 
@@ -1054,7 +1527,7 @@ impl<'a> CfAttempts<'a> {
         }
     }
 
-    /// The next record to attempt.
+    /// Следующая запись для проверки.
     fn next_domain(&mut self) -> Option<String> {
         if let Some(domain_index) = self.pending_retry.take() {
             return Some(self.hostname(domain_index));
@@ -1078,8 +1551,8 @@ impl<'a> CfAttempts<'a> {
         None
     }
 
-    /// Record that the attempt just returned by `next_domain` hit the connect
-    /// timeout, so it is not retried.
+    /// Запомнить, что соединение для результата `next_domain` превысило тайм-аут,
+    /// чтобы не повторять эту попытку.
     fn note_timed_out(&mut self) {
         self.skip_retry();
     }
@@ -1120,7 +1593,7 @@ pub(crate) async fn connect_cf_ws_for_dc_with_outbound_ordered(
 
     while let Some(domain) = attempts.next_domain() {
         debug!("DC{}{}: проверка WS через CF-домен {}", dc, media, domain);
-        let route_scope = format!("dc={dc};media={is_media};transport=cf-proxy");
+        let route_scope = cf_proxy_scope(dc, is_media);
         match connect_cf_with_path(
             &domain,
             "/apiws",
@@ -1133,6 +1606,7 @@ pub(crate) async fn connect_cf_ws_for_dc_with_outbound_ordered(
         .await
         {
             WsConnectResult::Connected(ws) => return (Some(ws), Some(domain), false),
+            WsConnectResult::Cooling => continue,
             WsConnectResult::Redirect(code) => {
                 warn!(
                     "DC{}{}: CF-домен {} ответил кодом HTTP {} (перенаправление)",
@@ -1183,16 +1657,16 @@ pub(crate) async fn connect_cf_worker_ws_for_dc_with_outbound_opts(
     timeout: Duration,
     outbound: &OutboundConnector,
     opts: CfDialOpts<'_>,
-) -> Option<TgWsStream> {
+) -> WsConnectResult {
     let path = cf_worker_path(dst, dc, is_media);
     let media = media_tag(is_media);
-    let route_scope = format!("dc={dc};media={is_media};dst={dst};transport=cf-worker");
+    let route_scope = cf_worker_scope(dc, is_media, dst);
     debug!(
         "DC{}{}: проверка CF Worker {} через {}",
         dc, media, dst, worker_domain
     );
 
-    match connect_cf_with_path(
+    connect_cf_with_path(
         worker_domain,
         &path,
         &route_scope,
@@ -1202,54 +1676,16 @@ pub(crate) async fn connect_cf_worker_ws_for_dc_with_outbound_opts(
         opts,
     )
     .await
-    {
-        WsConnectResult::Connected(ws) => Some(ws),
-        WsConnectResult::Redirect(code) => {
-            warn!(
-                "DC{}{}: CF Worker {} ответил кодом HTTP {} (перенаправление)",
-                dc, media, worker_domain, code
-            );
-            None
-        }
-        WsConnectResult::HttpStatus(code) => {
-            warn!(
-                "DC{}{}: CF Worker {} ответил HTTP {}",
-                dc, media, worker_domain, code
-            );
-            None
-        }
-        WsConnectResult::DnsFailed(reason) => {
-            warn!(
-                "DC{}{}: DNS-ошибка CF Worker {}: {}",
-                dc, media, worker_domain, reason
-            );
-            None
-        }
-        WsConnectResult::Failed(reason) => {
-            warn!(
-                "DC{}{}: ошибка CF Worker-подключения к {}: {}",
-                dc, media, worker_domain, reason
-            );
-            None
-        }
-        WsConnectResult::TimedOut | WsConnectResult::ConnectTimedOut(_) => {
-            warn!(
-                "DC{}{}: истекло время ожидания CF Worker {}",
-                dc, media, worker_domain
-            );
-            None
-        }
-    }
 }
-/// Send a binary WebSocket message and flush.
+/// Отправить двоичное сообщение WebSocket и очистить буфер.
 pub async fn ws_send(ws: &mut TgWsStream, data: Vec<u8>) -> Result<(), String> {
     ws.send(Message::Binary(data))
         .await
         .map_err(|e| e.to_string())
 }
 
-/// Receive the next binary message from the WebSocket.
-/// Returns `None` when the connection is closed gracefully.
+/// Получить следующее двоичное сообщение WebSocket.
+/// Вернуть `None`, если соединение закрыто штатно.
 #[allow(dead_code)]
 pub async fn ws_recv(ws: &mut TgWsStream) -> Option<Vec<u8>> {
     loop {
@@ -1264,45 +1700,44 @@ pub async fn ws_recv(ws: &mut TgWsStream) -> Option<Vec<u8>> {
     }
 }
 
-// ─── TLS connector helpers ───────────────────────────────────────────────────
+// ─── Вспомогательные функции TLS-коннектора ───────────────────────────────────
 
-// Both client configs are built once and shared by every connection.
+// Оба клиентских профиля создаются один раз и используются всеми соединениями.
 //
-// Rebuilding them per connection — as this used to — cost a fresh copy of the
-// ~150-entry WebPKI root store each time, and, far worse, a fresh TLS session
-// cache: `rustls` keeps resumption tickets in the `ClientConfig`, so a config
-// that lives for one connection can never resume anything. Every single
-// connection therefore paid a full TLS 1.3 handshake. Sharing the config lets
-// repeat connections to the same DC or CF domain resume instead, which is the
-// difference between a key exchange plus certificate verification and almost
-// nothing — the dominant CPU cost on the routers and phones this runs on.
+// Повторное создание профиля для каждого соединения каждый раз копировало бы
+// хранилище примерно из 150 корней WebPKI и создавало бы новый кэш TLS-сеансов.
+// `rustls` хранит билеты возобновления в `ClientConfig`, поэтому профиль,
+// живущий одно соединение, не может ничего возобновить. Тогда каждое соединение
+// проходило бы полное рукопожатие TLS 1.3. Общий профиль позволяет возобновлять
+// соединения с тем же DC или доменом CF и экономит вычисления обмена ключами и
+// проверки сертификата — основную нагрузку CPU на роутерах и телефонах.
 //
-// `ClientConfig` is `Sync` and its session store is internally locked, so
-// sharing one across connections is the intended usage.
+// `ClientConfig` реализует `Sync`, а хранилище сеансов защищено блокировкой,
+// поэтому профиль можно использовать совместно нескольким соединениям.
 static VERIFYING_CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
 
-/// How many TLS sessions to keep for resumption — `rustls`'s own default,
-/// stated explicitly because it is easy to assume it is oversized and shrink
-/// it. It is not: it leaves headroom over the largest realistic config.
+/// Число TLS-сеансов для возобновления — значение по умолчанию в `rustls`.
+/// Оно указано явно, поскольку его легко ошибочно уменьшить: текущий размер
+/// оставляет запас для самой большой реалистичной конфигурации.
 ///
-/// The cache holds one entry per *hostname*, and this proxy dials a lot of
-/// them. Each CF domain contributes `kws{N}` for every DC in play (media and
-/// non-media share that name), plus `kws{1..5}[-1].web.telegram.org` for the
-/// direct path and one name per Worker. With `--default-domains` that is
-/// roughly:
+/// Кэш хранит по одной записи на *имя хоста*, а прокси подключается ко многим
+/// именам. Каждый домен CF добавляет `kws{N}` для каждого используемого DC
+/// (медиа и обычный трафик делят это имя), прямой маршрут —
+/// `kws{1..5}[-1].web.telegram.org`, каждый Worker — ещё одно имя. С
+/// `--default-domains` получается примерно:
 ///
 /// ```text
-///   21 domains x 3 DCs + 10 + 1  ~=  75 names
-///   21 domains x 6 DCs + 10 + 1  ~= 140 names
+///   21 домен × 3 узла ЦОД + 10 + 1  ≈ 75 имён
+///   21 домен × 6 узлов ЦОД + 10 + 1 ≈ 140 имён
 /// ```
 ///
-/// and `--cf-balance` deliberately keeps every one of them hot. Undersizing
-/// the cache is the worst outcome available: the memory is still spent, and
-/// entries get evicted before they can be reused, so the handshakes come back.
+/// Параметр `--cf-balance` намеренно поддерживает все эти записи активными.
+/// Уменьшать кэш невыгодно: память всё равно занята, но записи вытесняются до
+/// повторного использования, и рукопожатия приходится выполнять заново.
 const TLS_SESSION_CACHE_SIZE: usize = 256;
 
 /// Общая конфигурация TLS-клиента со встроенными корнями WebPKI.
-fn verifying_rustls_config() -> Arc<rustls::ClientConfig> {
+pub(crate) fn verifying_rustls_config() -> Arc<rustls::ClientConfig> {
     VERIFYING_CONFIG
         .get_or_init(|| {
             let mut root_store = rustls::RootCertStore::empty();

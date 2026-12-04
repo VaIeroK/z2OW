@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 
 const CACHE_SCHEMA_VERSION: u32 = 1;
 const CACHE_MAX_BYTES: u64 = 1024 * 1024;
@@ -125,6 +127,7 @@ impl std::error::Error for RouteLookupError {}
 pub struct DcMapStore {
     path: PathBuf,
     snapshot: RwLock<Option<Arc<DcSnapshot>>>,
+    refresh_requested: Notify,
 }
 
 /// Получить точные пары адрес/порт из проверенной карты для набора nft.
@@ -151,7 +154,7 @@ pub fn endpoint_pairs(snapshot: &DcSnapshot, allowed_ports: &[u16]) -> Vec<(IpAd
     pairs.into_iter().collect()
 }
 
-/// Атомарно опубликовать проверенные пары для OpenWrt. Ошибка не меняет старый файл.
+/// Атомарно опубликовать проверенные пары для платформенного адаптера.
 pub fn write_endpoint_manifest(
     path: &Path,
     snapshot: &DcSnapshot,
@@ -169,8 +172,14 @@ pub fn write_endpoint_manifest(
     for (address, port) in &pairs {
         contents.push_str(&format!("{address} {port}\n"));
     }
-    atomic_write(path, contents.as_bytes())
-        .map_err(|error| format!("не удалось атомарно сохранить пары для nft: {error}"))?;
+    let contents = contents.into_bytes();
+    let same_regular_file = fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.file_type().is_file())
+        && fs::read(path).is_ok_and(|current| current == contents);
+    if !same_regular_file {
+        atomic_write(path, &contents)
+            .map_err(|error| format!("не удалось атомарно сохранить пары для nft: {error}"))?;
+    }
     Ok(pairs.len())
 }
 
@@ -180,10 +189,16 @@ impl DcMapStore {
         let now = unix_time();
         let snapshot = read_valid_snapshot(&path, now)
             .or_else(|| read_valid_snapshot(&last_good_path(&path), now))
-            .map(Arc::new);
+            .map(|(snapshot, augmented)| {
+                if augmented && let Ok(bytes) = serde_json::to_vec_pretty(&snapshot) {
+                    let _ = atomic_write(&path, &bytes);
+                }
+                Arc::new(snapshot)
+            });
         Self {
             path,
             snapshot: RwLock::new(snapshot),
+            refresh_requested: Notify::new(),
         }
     }
 
@@ -191,6 +206,7 @@ impl DcMapStore {
         Self {
             path: path.into(),
             snapshot: RwLock::new(None),
+            refresh_requested: Notify::new(),
         }
     }
 
@@ -203,12 +219,33 @@ impl DcMapStore {
 
     /// Вернуть уникальные секреты точных TCP-only опций для разбора рукопожатия.
     pub fn handshake_secrets_for(&self, address: IpAddr, original_port: u16) -> Vec<Vec<u8>> {
+        self.handshake_secrets_for_at(address, original_port, unix_time())
+    }
+
+    /// То же с явным временем, как C `tg_dc_handshake_secrets(snapshot, ..., now)`.
+    pub fn handshake_secrets_for_at(
+        &self,
+        address: IpAddr,
+        original_port: u16,
+        now: i64,
+    ) -> Vec<Vec<u8>> {
         let Some(snapshot) = self.current() else {
             return Vec::new();
         };
-        if unix_time().saturating_sub(snapshot.fetched_at) > CACHE_MAX_AGE_SECS {
+        if original_port == 0 {
             return Vec::new();
         }
+        if now >= snapshot.fetched_at && now - snapshot.fetched_at > CACHE_MAX_AGE_SECS {
+            return Vec::new();
+        }
+        // C `destination_equals`: IPv4-mapped IPv6 сравнивается как IPv4.
+        let address = match address {
+            IpAddr::V6(ip) => ip
+                .to_ipv4_mapped()
+                .map(IpAddr::V4)
+                .unwrap_or(IpAddr::V6(ip)),
+            IpAddr::V4(_) => address,
+        };
 
         let mut secrets = Vec::new();
         for endpoint in snapshot.endpoints.iter().filter(|endpoint| {
@@ -222,6 +259,9 @@ impl DcMapStore {
             let Ok(secret) = hex::decode(secret) else {
                 continue;
             };
+            if secret.is_empty() {
+                continue;
+            }
             if !secrets.contains(&secret) {
                 secrets.push(secret);
             }
@@ -230,13 +270,23 @@ impl DcMapStore {
     }
 
     pub fn refresh_due(&self, now: i64, refresh_secs: u64) -> bool {
-        let Ok(snapshot) = self.snapshot.read() else {
-            return true;
-        };
-        snapshot.as_ref().is_none_or(|cached| {
-            now.saturating_sub(cached.fetched_at) >= refresh_secs.min(i64::MAX as u64) as i64
-                || now >= cached.config_expires
+        self.next_refresh_in(now, refresh_secs).is_zero()
+    }
+
+    pub(crate) fn next_refresh_in(&self, now: i64, refresh_secs: u64) -> Duration {
+        self.current().map_or(Duration::ZERO, |cached| {
+            let age = now.saturating_sub(cached.fetched_at).max(0) as u64;
+            let until_expiry = cached.config_expires.saturating_sub(now).max(0) as u64;
+            Duration::from_secs(refresh_secs.saturating_sub(age).min(until_expiry))
         })
+    }
+
+    pub(crate) fn request_refresh(&self) {
+        self.refresh_requested.notify_one();
+    }
+
+    pub(crate) async fn wait_for_refresh_request(&self) {
+        self.refresh_requested.notified().await;
     }
 
     /// Точный поиск сначала использует последнюю проверенную конфигурацию,
@@ -259,7 +309,7 @@ impl DcMapStore {
         media_hint: bool,
         dc_hint: Option<u32>,
     ) -> Result<(DcEndpoint, RouteMapSource), RouteLookupError> {
-        self.resolve_with_source_policy(address, original_port, media_hint, dc_hint, false)
+        self.resolve_with_source_policy(address, original_port, Some(media_hint), dc_hint, false)
     }
 
     /// Разрешает официальный CDN endpoint только для прозрачного TCP-маршрута.
@@ -271,14 +321,30 @@ impl DcMapStore {
         media_hint: bool,
         dc_hint: Option<u32>,
     ) -> Result<(DcEndpoint, RouteMapSource), RouteLookupError> {
-        self.resolve_with_source_policy(address, original_port, media_hint, dc_hint, true)
+        self.resolve_with_source_policy(address, original_port, Some(media_hint), dc_hint, true)
+    }
+
+    pub(crate) fn resolve_transparent_client(
+        &self,
+        address: IpAddr,
+        original_port: u16,
+        init: &crate::transparent::ClientInit,
+    ) -> Result<(DcEndpoint, RouteMapSource), RouteLookupError> {
+        let media_hint = init.used_official_secret.then_some(init.is_media);
+        self.resolve_with_source_policy(
+            address.to_canonical(),
+            original_port,
+            media_hint,
+            init.dc,
+            true,
+        )
     }
 
     fn resolve_with_source_policy(
         &self,
         address: IpAddr,
         original_port: u16,
-        media_hint: bool,
+        media_hint: Option<bool>,
         dc_hint: Option<u32>,
         allow_cdn: bool,
     ) -> Result<(DcEndpoint, RouteMapSource), RouteLookupError> {
@@ -301,7 +367,7 @@ impl DcMapStore {
 
         let (id, media_only) = crate::config::default_dc_route_for_ip(address)
             .ok_or(RouteLookupError::AddressNotListed)?;
-        if media_only && !media_hint {
+        if media_only && media_hint == Some(false) {
             return Err(RouteLookupError::MediaFlagMismatch);
         }
         if dc_hint.is_some_and(|hint| hint != id) {
@@ -330,10 +396,7 @@ impl DcMapStore {
     pub fn install(&self, incoming: DcSnapshot, now: i64) -> Result<DcSnapshot, String> {
         validate_snapshot(&incoming, now)?;
         let previous = self.current();
-        let merged = match previous.as_deref() {
-            Some(previous) => merge_snapshots(previous, &incoming, now)?,
-            None => incoming,
-        };
+        let merged = merge_optional(previous.as_deref(), &incoming, now)?;
         persist_snapshot(&self.path, previous.as_deref(), &merged)?;
         let mut current = self
             .snapshot
@@ -351,70 +414,71 @@ pub fn lookup_endpoint(
     media_hint: bool,
     dc_hint: Option<u32>,
 ) -> Result<DcEndpoint, RouteLookupError> {
-    lookup_endpoint_with_policy(snapshot, address, original_port, media_hint, dc_hint, false)
+    lookup_endpoint_with_policy(
+        snapshot,
+        address,
+        original_port,
+        Some(media_hint),
+        dc_hint,
+        false,
+    )
 }
 
 fn lookup_endpoint_with_policy(
     snapshot: &DcSnapshot,
     address: IpAddr,
     original_port: u16,
-    media_hint: bool,
+    media_hint: Option<bool>,
     dc_hint: Option<u32>,
     allow_cdn: bool,
 ) -> Result<DcEndpoint, RouteLookupError> {
-    let for_address: Vec<&DcEndpoint> = snapshot
+    let for_address = snapshot
         .endpoints
         .iter()
-        .filter(|endpoint| endpoint.address == address)
-        .collect();
-    if for_address.is_empty() {
+        .filter(|endpoint| endpoint.address == address);
+    if for_address.clone().next().is_none() {
         return Err(RouteLookupError::AddressNotListed);
     }
 
-    let for_port: Vec<&DcEndpoint> = for_address
-        .iter()
-        .copied()
-        .filter(|endpoint| !endpoint.this_port_only || endpoint.port == original_port)
-        .collect();
-    if for_port.is_empty() {
+    let for_port =
+        for_address.filter(|endpoint| !endpoint.this_port_only || endpoint.port == original_port);
+    if for_port.clone().next().is_none() {
         return Err(RouteLookupError::PortNotAllowed);
     }
 
-    let for_media: Vec<&DcEndpoint> = for_port
-        .iter()
-        .copied()
-        .filter(|endpoint| !endpoint.media_only || media_hint)
-        .collect();
-    if for_media.is_empty() {
+    let use_exact_port = media_hint.is_none()
+        && for_port
+            .clone()
+            .any(|endpoint| endpoint.port == original_port);
+    let for_media = for_port.filter(|endpoint| {
+        (!use_exact_port || endpoint.port == original_port)
+            && (!endpoint.media_only || media_hint != Some(false))
+    });
+    if for_media.clone().next().is_none() {
         return Err(RouteLookupError::MediaFlagMismatch);
     }
 
-    let for_dc: Vec<&DcEndpoint> = for_media
-        .iter()
-        .copied()
-        .filter(|endpoint| dc_hint.is_none_or(|hint| endpoint.id == hint))
-        .collect();
-    if for_dc.is_empty() {
-        return Err(RouteLookupError::DcMismatch);
-    }
-
-    let first = for_dc[0];
-    if !allow_cdn && for_dc.iter().all(|endpoint| endpoint.cdn) {
+    let mut for_dc = for_media.filter(|endpoint| dc_hint.is_none_or(|hint| endpoint.id == hint));
+    let first = for_dc.next().ok_or(RouteLookupError::DcMismatch)?;
+    if !allow_cdn && first.cdn && for_dc.clone().all(|endpoint| endpoint.cdn) {
         return Err(RouteLookupError::CdnEndpoint);
     }
-    if for_dc.iter().any(|endpoint| {
+    if for_dc.clone().any(|endpoint| {
         endpoint.id != first.id
             || endpoint.media_only != first.media_only
             || endpoint.cdn != first.cdn
+            || (media_hint.is_none() && endpoint.tcpo_only != first.tcpo_only)
     }) {
         return Err(RouteLookupError::Ambiguous);
     }
 
-    let selected = for_dc
-        .iter()
-        .copied()
-        .find(|endpoint| endpoint.this_port_only && endpoint.port == original_port)
-        .unwrap_or(first);
+    let selected = if first.this_port_only && first.port == original_port {
+        first
+    } else {
+        for_dc
+            .find(|endpoint| endpoint.this_port_only && endpoint.port == original_port)
+            .unwrap_or(first)
+    };
     Ok(selected.clone())
 }
 
@@ -463,30 +527,48 @@ pub fn merge_snapshots(
     incoming: &DcSnapshot,
     now: i64,
 ) -> Result<DcSnapshot, String> {
+    merge_optional(Some(previous), incoming, now)
+}
+
+fn merge_optional(
+    previous: Option<&DcSnapshot>,
+    incoming: &DcSnapshot,
+    now: i64,
+) -> Result<DcSnapshot, String> {
     validate_snapshot(incoming, now)?;
-    if incoming.config_date < previous.config_date {
+    if let Some(previous) = previous
+        && incoming.config_date < previous.config_date
+    {
         return Err("ответ help.getConfig старше уже сохранённой конфигурации".to_string());
     }
     let mut merged = incoming.clone();
 
-    for old in &previous.endpoints {
-        let replaced_by_new_option = incoming.endpoints.iter().any(|new| {
-            new.address == old.address
-                && new.port == old.port
-                && (new.id != old.id || new.media_only != old.media_only || new.cdn != old.cdn)
-        });
-        if replaced_by_new_option || now.saturating_sub(old.last_seen) > RETAIN_OLD_OPTION_SECS {
-            continue;
-        }
-        if !merged
-            .endpoints
-            .iter()
-            .any(|new| same_option_identity(new, old))
-        {
-            merged.endpoints.push(old.clone());
+    if let Some(previous) = previous {
+        for old in &previous.endpoints {
+            let replaced_by_new_option = incoming.endpoints.iter().any(|new| {
+                new.address == old.address
+                    && new.port == old.port
+                    && (new.id != old.id
+                        || new.media_only != old.media_only
+                        || new.tcpo_only != old.tcpo_only
+                        || new.cdn != old.cdn
+                        || new.this_port_only != old.this_port_only)
+            });
+            if replaced_by_new_option || now.saturating_sub(old.last_seen) > RETAIN_OLD_OPTION_SECS
+            {
+                continue;
+            }
+            if !merged
+                .endpoints
+                .iter()
+                .any(|new| same_option_identity(new, old))
+            {
+                merged.endpoints.push(old.clone());
+            }
         }
     }
 
+    append_builtin_endpoints(&mut merged, now)?;
     merged.endpoints.sort_by_key(|endpoint| {
         (
             endpoint.id,
@@ -500,7 +582,111 @@ pub fn merge_snapshots(
     if merged.endpoints.len() > CACHE_MAX_OPTIONS {
         return Err("объединённая карта DC превышает допустимый размер".to_string());
     }
+    validate_snapshot(&merged, now)?;
     Ok(merged)
+}
+
+/// Встроенные адреса C `dc_map.c:builtin_endpoints`.
+const BUILTIN_ENDPOINTS: &[(u32, &str, bool)] = &[
+    (1, "149.154.175.50", false),
+    (1, "149.154.175.51", false),
+    (1, "149.154.175.52", true),
+    (1, "149.154.175.53", false),
+    (1, "149.154.175.54", false),
+    (2, "149.154.167.41", false),
+    (2, "149.154.167.50", false),
+    (2, "149.154.167.51", false),
+    (2, "149.154.167.220", false),
+    (2, "95.161.76.100", false),
+    (2, "149.154.167.151", true),
+    (2, "149.154.167.222", true),
+    (2, "149.154.167.223", true),
+    (2, "149.154.162.123", true),
+    (3, "149.154.175.100", false),
+    (3, "149.154.175.101", false),
+    (3, "149.154.175.102", true),
+    (4, "149.154.167.91", false),
+    (4, "149.154.167.43", true),
+    (4, "149.154.167.92", false),
+    (4, "149.154.164.250", true),
+    (4, "149.154.166.120", true),
+    (4, "149.154.166.121", true),
+    (4, "149.154.167.118", true),
+    (4, "149.154.165.111", true),
+    (5, "91.108.56.100", false),
+    (5, "91.108.56.101", false),
+    (5, "91.108.56.116", false),
+    (5, "91.108.56.126", false),
+    (5, "149.154.171.5", false),
+    (5, "91.108.56.102", true),
+    (5, "91.108.56.128", true),
+    (5, "91.108.56.151", true),
+    (203, "91.105.192.100", false),
+    (1, "2001:b28:f23d:f001::a", false),
+    (2, "2001:67c:4e8:f002::a", false),
+    (3, "2001:b28:f23d:f003::a", false),
+    (4, "2001:67c:4e8:f004::a", false),
+    (5, "2001:b28:f23f:f005::a", false),
+];
+
+fn append_builtin_endpoints(snapshot: &mut DcSnapshot, now: i64) -> Result<(), String> {
+    for &(id, address, media_only) in BUILTIN_ENDPOINTS {
+        let address: IpAddr = address
+            .parse()
+            .map_err(|error| format!("встроенный адрес DC: {error}"))?;
+        let builtin = DcEndpoint {
+            id,
+            address,
+            port: 443,
+            ipv6: address.is_ipv6(),
+            media_only,
+            tcpo_only: false,
+            cdn: false,
+            is_static: true,
+            this_port_only: false,
+            secret: None,
+            last_seen: now,
+        };
+        let mut duplicate = false;
+        let mut conflict = false;
+        for known in &snapshot.endpoints {
+            if known.address != builtin.address {
+                continue;
+            }
+            if same_route(known, &builtin) {
+                duplicate = true;
+            } else {
+                conflict = true;
+            }
+        }
+        if duplicate || conflict {
+            continue;
+        }
+        if snapshot.endpoints.len() == CACHE_MAX_OPTIONS {
+            return Err("встроенная карта DC превышает допустимый размер".to_string());
+        }
+        snapshot.endpoints.push(builtin);
+    }
+    Ok(())
+}
+
+fn same_route(left: &DcEndpoint, right: &DcEndpoint) -> bool {
+    left.id == right.id
+        && left.media_only == right.media_only
+        && left.tcpo_only == right.tcpo_only
+        && left.cdn == right.cdn
+        && left.this_port_only == right.this_port_only
+}
+
+fn same_option_identity(left: &DcEndpoint, right: &DcEndpoint) -> bool {
+    left.id == right.id
+        && left.address == right.address
+        && left.port == right.port
+        && left.media_only == right.media_only
+        && left.tcpo_only == right.tcpo_only
+        && left.cdn == right.cdn
+        && left.this_port_only == right.this_port_only
+        && left.secret == right.secret
 }
 
 fn has_primary_coverage(endpoints: &[DcEndpoint]) -> bool {
@@ -511,40 +697,45 @@ fn has_primary_coverage(endpoints: &[DcEndpoint]) -> bool {
     })
 }
 
-fn same_option_identity(left: &DcEndpoint, right: &DcEndpoint) -> bool {
-    left.id == right.id
-        && left.address == right.address
-        && left.port == right.port
-        && left.ipv6 == right.ipv6
-        && left.media_only == right.media_only
-        && left.tcpo_only == right.tcpo_only
-        && left.cdn == right.cdn
-        && left.is_static == right.is_static
-        && left.this_port_only == right.this_port_only
-        && left.secret == right.secret
-}
-
-fn is_public_address(address: IpAddr) -> bool {
+pub(crate) fn is_public_address(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(ip) => {
-            !ip.is_unspecified()
-                && !ip.is_loopback()
-                && !ip.is_private()
-                && !ip.is_link_local()
-                && !ip.is_multicast()
-                && !ip.is_broadcast()
-        }
+        IpAddr::V4(ip) => !ipv4_non_global(ip),
         IpAddr::V6(ip) => {
-            !ip.is_unspecified()
-                && !ip.is_loopback()
-                && !ip.is_unique_local()
-                && !ip.is_unicast_link_local()
-                && !ip.is_multicast()
+            let octets = ip.octets();
+            if octets[..12] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff] {
+                return !ipv4_non_global(std::net::Ipv4Addr::new(
+                    octets[12], octets[13], octets[14], octets[15],
+                ));
+            }
+            octets != [0; 16]
+                && !(octets[..15] == [0; 15] && octets[15] == 1)
+                && (octets[0] & 0xfe) != 0xfc
+                && octets[0] != 0xff
+                && !(octets[0] == 0xfe && (octets[1] & 0xc0) == 0x80)
+                && !(octets[0] == 0x20
+                    && octets[1] == 0x01
+                    && octets[2] == 0x0d
+                    && octets[3] == 0xb8)
         }
     }
 }
 
-fn read_valid_snapshot(path: &Path, now: i64) -> Option<DcSnapshot> {
+/// C `ipv4_non_global`: точный список непубличных диапазонов D2O.
+fn ipv4_non_global(ip: std::net::Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 0
+        || o[0] == 10
+        || o[0] == 127
+        || o[0] >= 224
+        || (o[0] == 100 && (o[1] & 0xc0) == 0x40)
+        || (o[0] == 169 && o[1] == 254)
+        || (o[0] == 172 && (16..=31).contains(&o[1]))
+        || (o[0] == 192 && (o[1] == 168 || (o[1] == 0 && (o[2] == 0 || o[2] == 2))))
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19 || (o[1] == 51 && o[2] == 100)))
+        || (o[0] == 203 && o[1] == 0 && o[2] == 113)
+}
+
+fn read_valid_snapshot(path: &Path, now: i64) -> Option<(DcSnapshot, bool)> {
     let metadata = fs::metadata(path).ok()?;
     if metadata.len() > CACHE_MAX_BYTES {
         return None;
@@ -557,9 +748,13 @@ fn read_valid_snapshot(path: &Path, now: i64) -> Option<DcSnapshot> {
     if bytes.len() as u64 > CACHE_MAX_BYTES {
         return None;
     }
-    let snapshot: DcSnapshot = serde_json::from_slice(&bytes).ok()?;
+    let mut snapshot: DcSnapshot = serde_json::from_slice(&bytes).ok()?;
     validate_snapshot(&snapshot, now).ok()?;
-    Some(snapshot)
+    let before = snapshot.endpoints.len();
+    append_builtin_endpoints(&mut snapshot, now).ok()?;
+    validate_snapshot(&snapshot, now).ok()?;
+    let augmented = snapshot.endpoints.len() != before;
+    Some((snapshot, augmented))
 }
 
 fn persist_snapshot(
@@ -609,7 +804,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
         Ok(())
     })();
     if write_result.is_err() {
@@ -709,6 +905,37 @@ mod tests {
     }
 
     #[test]
+    fn обновление_карты_ждёт_только_до_истечения_конфигурации() {
+        let store = DcMapStore::without_cache("/tmp/r2o-test-dc-refresh-unused.json");
+        let mut snapshot = complete(primary_endpoints());
+        let now = snapshot.fetched_at;
+        snapshot.config_expires = now + 120;
+        *store.snapshot.write().unwrap() = Some(std::sync::Arc::new(snapshot));
+        assert_eq!(store.next_refresh_in(now, 21_600).as_secs(), 120);
+        assert_eq!(store.next_refresh_in(now + 90, 21_600).as_secs(), 30);
+        assert!(store.refresh_due(now + 120, 21_600));
+        assert_eq!(store.next_refresh_in(now, 110).as_secs(), 110);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn запросы_обновления_карты_копятся_не_больше_одного() {
+        let store = DcMapStore::without_cache("/tmp/r2o-test-dc-notify-unused.json");
+        store.request_refresh();
+        store.request_refresh();
+        let limit = std::time::Duration::from_secs(1);
+        assert!(
+            tokio::time::timeout(limit, store.wait_for_refresh_request())
+                .await
+                .is_ok()
+        );
+        assert!(
+            tokio::time::timeout(limit, store.wait_for_refresh_request())
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
     fn nft_pairs_respect_endpoint_transport_and_port_flags() {
         let mut endpoints = primary_endpoints();
         let mut media = endpoint(2, "149.154.175.52", true, false, false);
@@ -766,7 +993,7 @@ mod tests {
             .install(current_complete(primary_endpoints_at(now)), now)
             .unwrap();
 
-        for address in ["149.154.167.43", "91.108.56.137"] {
+        for address in ["8.8.8.8", "91.108.56.137"] {
             for media_hint in [false, true] {
                 assert_eq!(
                     store.resolve(address.parse().unwrap(), 5222, media_hint, None),
@@ -782,7 +1009,7 @@ mod tests {
     fn test_directory(label: &str) -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let directory = std::env::temp_dir().join(format!(
-            "tg-dc-map-{label}-{}-{}",
+            "r2o-tg-dc-map-{label}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -827,7 +1054,14 @@ mod tests {
         fs::write(&backup, serde_json::to_vec(&snapshot).unwrap()).unwrap();
 
         let store = DcMapStore::load(&path);
-        assert_eq!(store.current().as_deref(), Some(&snapshot));
+        let current = store.current().unwrap();
+        for endpoint in &snapshot.endpoints {
+            assert!(
+                current.endpoints.contains(endpoint),
+                "после load потерян endpoint {:?}",
+                endpoint.address
+            );
+        }
         assert_eq!(
             store
                 .resolve("149.154.167.43".parse().unwrap(), 5222, false, Some(2))
@@ -845,7 +1079,7 @@ mod tests {
         let store = DcMapStore::without_cache(&path);
         let now = unix_time();
         let first = current_complete(primary_endpoints_at(now));
-        store.install(first.clone(), now).unwrap();
+        let first = store.install(first, now).unwrap();
 
         let mut changed = first.clone();
         changed.fetched_at = now + 1;
@@ -988,6 +1222,10 @@ mod tests {
         let mut cdn_option = endpoint_at(3, "149.154.175.102", false, true, true, now);
         cdn_option.port = 5222;
         endpoints.push(cdn_option);
+        let mut empty_secret = endpoint_at(4, "149.154.167.99", false, false, true, now);
+        empty_secret.port = 5222;
+        empty_secret.secret = Some(String::new());
+        endpoints.push(empty_secret);
         store.install(current_complete(endpoints), now).unwrap();
 
         assert_eq!(
@@ -1011,6 +1249,33 @@ mod tests {
             store.handshake_secrets_for("149.154.175.102".parse().unwrap(), 5222),
             [vec![0xaa, 0xbb, 0xcc, 0xdd]],
             "секрет TCP-only CDN применяется только к точному официальному адресу и порту"
+        );
+        assert_eq!(
+            store.handshake_secrets_for("::ffff:149.154.167.151".parse().unwrap(), 5222),
+            [vec![0xaa, 0xbb, 0xcc, 0xdd]],
+            "IPv4-mapped IPv6 нормализуется как IPv4, как C destination_equals"
+        );
+        assert!(
+            store
+                .handshake_secrets_for("149.154.167.151".parse().unwrap(), 0)
+                .is_empty(),
+            "порт 0 не даёт секретов"
+        );
+        assert!(
+            store
+                .handshake_secrets_for_at(
+                    "149.154.167.151".parse().unwrap(),
+                    5222,
+                    now + super::CACHE_MAX_AGE_SECS + 1,
+                )
+                .is_empty(),
+            "просроченный снимок не даёт секретов"
+        );
+        assert!(
+            store
+                .handshake_secrets_for("149.154.167.99".parse().unwrap(), 5222)
+                .is_empty(),
+            "пустой secret игнорируется"
         );
 
         fs::remove_dir_all(directory).unwrap();
@@ -1079,6 +1344,76 @@ mod tests {
             result.is_err(),
             "CDN-only dcOption нельзя направлять в обычный MTProto DC"
         );
+    }
+
+    #[test]
+    fn direct_obfuscated2_uses_exact_port_and_preserves_ambiguous_and_cdn_routes() {
+        use crate::crypto::{ProtoTag, generate_relay_init};
+        use crate::transparent::{
+            TransparentSelection, parse_client_init, select_transparent_route,
+        };
+
+        let directory = test_directory("obfuscated2-routing");
+        let now = unix_time();
+        let media_address = "149.154.167.151";
+        let cdn_address = "91.105.192.203";
+        let mut endpoints = primary_endpoints_at(now);
+        let mut media = endpoint_at(2, media_address, true, false, false, now);
+        media.tcpo_only = false;
+        media.secret = None;
+        endpoints.push(media);
+        let mut port_specific = endpoint_at(2, media_address, false, false, true, now);
+        port_specific.port = 5222;
+        port_specific.tcpo_only = false;
+        port_specific.secret = None;
+        endpoints.push(port_specific);
+        let mut cdn = endpoint_at(203, cdn_address, true, true, true, now);
+        cdn.port = 443;
+        endpoints.push(cdn);
+        let store = DcMapStore::without_cache(directory.join("map.json"));
+        store
+            .install(current_complete(endpoints.clone()), now)
+            .unwrap();
+        let packet = generate_relay_init(ProtoTag::Intermediate, -572);
+        let init = parse_client_init(&packet).unwrap();
+        let media_address = media_address.parse().unwrap();
+        for (port, is_media) in [(443, true), (5222, false)] {
+            let (route, _) = store
+                .resolve_transparent_client(media_address, port, &init)
+                .unwrap();
+            assert_eq!(
+                select_transparent_route(&init, Some(&route)),
+                TransparentSelection::Wss { dc: 2, is_media }
+            );
+        }
+        let cdn_address = cdn_address.parse().unwrap();
+        let (cdn, _) = store
+            .resolve_transparent_client(cdn_address, 443, &init)
+            .unwrap();
+        assert_eq!(
+            select_transparent_route(&init, Some(&cdn)),
+            TransparentSelection::DirectTcp {
+                dc: 203,
+                is_media: true
+            }
+        );
+        assert_eq!(
+            store.resolve_transparent_client(cdn_address, 5222, &init),
+            Err(RouteLookupError::PortNotAllowed)
+        );
+        assert_eq!(
+            store.resolve_transparent_client("149.154.167.199".parse().unwrap(), 443, &init),
+            Err(RouteLookupError::AddressNotListed)
+        );
+        let mut same_port = endpoint_at(4, "149.154.167.151", false, false, false, now);
+        same_port.port = 443;
+        endpoints.push(same_port);
+        store.install(current_complete(endpoints), now).unwrap();
+        assert_eq!(
+            store.resolve_transparent_client(media_address, 443, &init),
+            Err(RouteLookupError::Ambiguous)
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1226,6 +1561,6 @@ mod tests {
                 .iter()
                 .any(|entry| { entry.address == "149.154.167.43".parse::<IpAddr>().unwrap() })
         );
-        assert_eq!(merged.endpoints.len(), 6);
+        assert!(merged.endpoints.len() >= 6);
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -11,6 +11,13 @@ use tracing::{info, warn};
 use crate::default_domains::{MIN_VALID_DOMAINS, fallback_domains, normalize_domain_pool};
 
 const CACHE_SCHEMA_VERSION: u32 = 1;
+/// C `D2K-CF-DOMAINS 1` и `TG_CF_CACHE_FILE_MAX`.
+const CACHE_HEADER: &str = "D2K-CF-DOMAINS 1\n";
+const CACHE_MAX_BYTES: usize = 64 * 254 + 128;
+/// C `TG_CF_REMOTE_MAX`.
+const REMOTE_MAX: usize = 32;
+const RATE_LIMIT_CAPACITY: usize = 256;
+const RATE_LIMIT_HISTORY: Duration = Duration::from_secs(86400);
 
 #[derive(Clone, Debug)]
 pub struct CfDomainSnapshot {
@@ -68,7 +75,7 @@ impl CfDomainPool {
             &self
                 .current
                 .read()
-                .expect("CF domain snapshot lock poisoned"),
+                .expect("повреждена блокировка снимка доменов Cloudflare"),
         )
     }
 
@@ -76,35 +83,51 @@ impl CfDomainPool {
         self.enabled
     }
 
+    pub(crate) fn manual_domains(&self) -> &[String] {
+        &self.manual_domains
+    }
+
     pub fn is_rate_limited(&self, domain: &str) -> bool {
         self.rate_limits
             .lock()
-            .expect("CF rate limit lock poisoned")
+            .expect("повреждена блокировка ограничения частоты Cloudflare")
             .get(domain)
             .is_some_and(|state| Instant::now() < state.until)
     }
 
     pub fn mark_rate_limited(&self, domain: &str) {
+        let now = Instant::now();
         let mut rate_limits = self
             .rate_limits
             .lock()
-            .expect("CF rate limit lock poisoned");
+            .expect("повреждена блокировка ограничения частоты Cloudflare");
+        rate_limits
+            .retain(|_, state| now.saturating_duration_since(state.until) < RATE_LIMIT_HISTORY);
+        if rate_limits.len() == RATE_LIMIT_CAPACITY
+            && !rate_limits.contains_key(domain)
+            && let Some(oldest) = rate_limits
+                .iter()
+                .min_by_key(|(_, state)| state.until)
+                .map(|(domain, _)| domain.clone())
+        {
+            rate_limits.remove(&oldest);
+        }
         let state = rate_limits
             .entry(domain.to_string())
             .or_insert_with(|| RateLimitState {
                 failures: 0,
-                until: Instant::now(),
+                until: now,
             });
         state.failures = state.failures.saturating_add(1);
         let exponent = u32::from(state.failures.saturating_sub(1).min(3));
         let seconds = (45_u64.saturating_mul(1 << exponent)).min(300);
-        state.until = Instant::now() + Duration::from_secs(seconds);
+        state.until = now + Duration::from_secs(seconds);
     }
 
     pub fn mark_available(&self, domain: &str) {
         self.rate_limits
             .lock()
-            .expect("CF rate limit lock poisoned")
+            .expect("повреждена блокировка ограничения частоты Cloudflare")
             .remove(domain);
     }
 
@@ -112,10 +135,13 @@ impl CfDomainPool {
         if !self.enabled {
             return Err("автообновление доменов CF выключено".to_string());
         }
+        if fetched_at == 0 {
+            return Err("дата получения списка CF не задана".to_string());
+        }
         let domains = normalize_domain_pool(&domains);
-        if domains.len() < MIN_VALID_DOMAINS {
+        if !(MIN_VALID_DOMAINS..=REMOTE_MAX).contains(&domains.len()) {
             return Err(format!(
-                "список Flowseal содержит только {} корректных доменов; требуется не меньше {MIN_VALID_DOMAINS}",
+                "список Flowseal содержит {} корректных доменов; требуется от {MIN_VALID_DOMAINS} до {REMOTE_MAX}",
                 domains.len()
             ));
         }
@@ -123,23 +149,19 @@ impl CfDomainPool {
         let _update = self
             .update_lock
             .lock()
-            .expect("CF domain update lock poisoned");
-        let cache = CachedDomainPool {
-            schema_version: CACHE_SCHEMA_VERSION,
-            fetched_at,
-            domains: domains.clone(),
-        };
-        write_cache_atomically(&self.path, &cache)?;
+            .expect("повреждена блокировка обновления доменов Cloudflare");
+        write_cache_atomically(&self.path, fetched_at, &domains)?;
 
         let previous_generation = self.snapshot().generation;
         *self
             .current
             .write()
-            .expect("CF domain snapshot lock poisoned") = Arc::new(CfDomainSnapshot {
-            domains: merge_domains(&self.manual_domains, &domains),
-            fetched_at,
-            generation: previous_generation.saturating_add(1),
-        });
+            .expect("повреждена блокировка снимка доменов Cloudflare") =
+            Arc::new(CfDomainSnapshot {
+                domains: merge_domains(&self.manual_domains, &domains),
+                fetched_at,
+                generation: previous_generation.saturating_add(1),
+            });
         Ok(())
     }
 
@@ -188,8 +210,30 @@ pub async fn refresh_loop(runtime: Arc<crate::runtime::Runtime>) {
 }
 
 fn load_cached(path: &Path) -> Option<(Vec<String>, u64)> {
-    let data = fs::read(path).ok()?;
-    let cache: CachedDomainPool = serde_json::from_slice(&data).ok()?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > CACHE_MAX_BYTES as u64 {
+        return None;
+    }
+    let mut data = String::with_capacity(metadata.len() as usize);
+    file.take(CACHE_MAX_BYTES as u64 + 1)
+        .read_to_string(&mut data)
+        .ok()?;
+    if data.len() > CACHE_MAX_BYTES || data.contains('\0') {
+        return None;
+    }
+    if data.starts_with(CACHE_HEADER) {
+        return parse_text_cache(&data);
+    }
+    // Совместимость с прежним JSON-кэшем R2O.
+    let cache: CachedDomainPool = serde_json::from_str(&data).ok()?;
     if cache.schema_version != CACHE_SCHEMA_VERSION {
         return None;
     }
@@ -197,15 +241,69 @@ fn load_cached(path: &Path) -> Option<(Vec<String>, u64)> {
     (domains.len() >= MIN_VALID_DOMAINS).then_some((domains, cache.fetched_at))
 }
 
+fn parse_text_cache(text: &str) -> Option<(Vec<String>, u64)> {
+    let body = text.strip_prefix(CACHE_HEADER)?;
+    let (timestamp, rest) = body.split_once('\n')?;
+    let timestamp = timestamp.strip_prefix("fetched_at=")?;
+    if timestamp.is_empty() || !timestamp.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let fetched_at: u64 = timestamp.parse().ok()?;
+    if fetched_at == 0 {
+        return None;
+    }
+    // C требует завершающий '\n' после каждой строки домена.
+    let mut lines: Vec<&str> = rest.split('\n').collect();
+    if lines.last() != Some(&"") {
+        return None;
+    }
+    lines.pop();
+    let mut domains = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in lines {
+        if line.is_empty() || line.len() >= 254 {
+            return None;
+        }
+        let domain = crate::default_domains::normalize_domain(line)?;
+        if seen.insert(domain.clone()) {
+            if domains.len() == REMOTE_MAX {
+                return None;
+            }
+            domains.push(domain);
+        }
+    }
+    (domains.len() >= MIN_VALID_DOMAINS).then_some((domains, fetched_at))
+}
+
+fn encode_text_cache(fetched_at: u64, domains: &[String]) -> Vec<u8> {
+    let mut output = CACHE_HEADER.as_bytes().to_vec();
+    output.extend_from_slice(format!("fetched_at={fetched_at}\n").as_bytes());
+    for domain in domains {
+        output.extend_from_slice(domain.as_bytes());
+        output.push(b'\n');
+    }
+    output
+}
+
 fn merge_domains(manual: &[String], remote: &[String]) -> Vec<String> {
     normalize_domain_pool(&manual.iter().chain(remote).cloned().collect::<Vec<_>>())
 }
 
-fn write_cache_atomically(path: &Path, cache: &CachedDomainPool) -> Result<(), String> {
+fn write_cache_atomically(path: &Path, fetched_at: u64, domains: &[String]) -> Result<(), String> {
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+                .map_err(|error| format!("не удалось создать каталог кэша CF: {error}"))?;
+        }
+        #[cfg(not(unix))]
         fs::create_dir_all(parent)
             .map_err(|error| format!("не удалось создать каталог кэша CF: {error}"))?;
     }
@@ -218,12 +316,16 @@ fn write_cache_atomically(path: &Path, cache: &CachedDomainPool) -> Result<(), S
         .unwrap_or_default()
         .as_nanos();
     let temporary = path.with_file_name(format!(".{file_name}.tmp-{}-{nonce}", std::process::id()));
-    let bytes = serde_json::to_vec(cache)
-        .map_err(|error| format!("не удалось сериализовать кэш CF: {error}"))?;
+    let bytes = encode_text_cache(fetched_at, domains);
     let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
             .open(&temporary)
             .map_err(|error| format!("не удалось создать временный кэш CF: {error}"))?;
         file.write_all(&bytes)
@@ -240,7 +342,7 @@ fn write_cache_atomically(path: &Path, cache: &CachedDomainPool) -> Result<(), S
 
 #[cfg(test)]
 mod tests {
-    use super::CfDomainPool;
+    use super::{CfDomainPool, RATE_LIMIT_CAPACITY};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -248,7 +350,7 @@ mod tests {
 
     fn cache_path() -> PathBuf {
         std::env::temp_dir().join(format!(
-            "z2ow-cf-domain-pool-{}-{}.json",
+            "r2o-cf-domain-pool-{}-{}.json",
             std::process::id(),
             NEXT_TEST_PATH.fetch_add(1, Ordering::Relaxed)
         ))
@@ -365,5 +467,16 @@ mod tests {
         pool.mark_available("alpha.example.co.uk");
         assert!(!pool.is_rate_limited("alpha.example.co.uk"));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn история_429_ограничена_при_смене_доменов() {
+        let pool = CfDomainPool::new(Vec::new(), true, cache_path());
+        for index in 0..RATE_LIMIT_CAPACITY {
+            pool.mark_rate_limited(&format!("cf-{index}.example.org"));
+        }
+        pool.mark_rate_limited("fresh.example.org");
+        assert_eq!(pool.rate_limits.lock().unwrap().len(), RATE_LIMIT_CAPACITY);
+        assert!(pool.is_rate_limited("fresh.example.org"));
     }
 }

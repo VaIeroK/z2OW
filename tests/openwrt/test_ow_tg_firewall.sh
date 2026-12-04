@@ -112,7 +112,10 @@ for _port in $(z2k_ow_tg_ports); do
 done
 assert_not_contains "TCP/80 не получает правило без адресного набора Telegram" "$T/nft.log" \
     'tcp dport 80 counter redirect'
-assert_contains "метка исходящего сокета исключает цикл перенаправления" "$T/nft.log" 'add rule inet zapret2 z2k_tg_dst_out meta mark 0x40000000 return'
+assert_contains "отдельная метка исходящего сокета исключает только повторный REDIRECT" "$T/nft.log" \
+    'add rule inet zapret2 z2k_tg_dst_out meta mark & 0x10000000 == 0x10000000 counter return'
+assert_contains "пакеты DESYNC также обходят Telegram REDIRECT" "$T/nft.log" \
+    'add rule inet zapret2 z2k_tg_dst_out meta mark 0x40000000 return'
 assert_contains "guard accept scoped" "$T/nft.log" 'add rule inet zapret2 z2k_tg_flt_in tcp dport 1443 ct status dnat accept'
 assert_contains "guard drop" "$T/nft.log" 'add rule inet zapret2 z2k_tg_flt_in tcp dport 1443 drop'
 # порядок в chain: accept СТРОГО до drop (иначе редиректнутые тоже режем)

@@ -39,7 +39,7 @@ case "\$1 \$2" in
     fi
     case "\$5" in
       z2k_tg_dst_pre|z2k_tg_dst_out)
-        [ "\$5" = z2k_tg_dst_out ] && printf 'meta mark 0x40000000 return\n'
+        [ "\$5" = z2k_tg_dst_out ] && printf '%s\n' 'meta mark & 0x10000000 == 0x10000000 counter packets 0 bytes 0 return' 'meta mark 0x40000000 return'
         for port in \$(printf '%s' "\$Z2K_TG_TCP_PORTS" | tr ',' ' '); do
           printf 'tcp dport %s ip daddr @z2k_tg_dc4 counter packets 0 bytes 0 redirect to :1443\n' "\$port"
           printf 'tcp dport %s ip6 daddr @z2k_tg_dc6 counter packets 0 bytes 0 redirect to :1443\n' "\$port"

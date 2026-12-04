@@ -1,17 +1,16 @@
-//! MTProto obfuscation layer crypto helpers.
+//! Криптографические функции для обфускации MTProto.
 //!
-//! Telegram Desktop uses an "obfuscated" transport to disguise traffic as
-//! random noise.  The scheme works as follows:
+//! Telegram Desktop маскирует транспортный поток под случайные данные.
+//! Схема работает так:
 //!
-//! 1. The **client** sends a 64-byte random-looking handshake.
-//!    Bytes [8..40] are the "prekey" and bytes [40..56] are the IV.
-//!    The actual key for decryption is  `SHA-256(prekey ∥ proxy_secret)`.
-//!    After decrypting the handshake with AES-256-CTR, bytes [56..60]
-//!    contain the protocol tag and bytes [60..62] the signed DC index.
+//! 1. **Клиент** отправляет похожее на случайные данные рукопожатие длиной 64 байта.
+//!    Байты [8..40] содержат предварительный ключ, [40..56] — вектор инициализации.
+//!    Ключ расшифровки вычисляется как `SHA-256(prekey ∥ proxy_secret)`.
+//!    После расшифровки AES-256-CTR байты [56..60] содержат метку протокола,
+//!    а [60..62] — знаковый номер узла DC.
 //!
-//! 2. The **relay** (this proxy) generates its own 64-byte init packet for
-//!    the Telegram backend using raw (non-secret-hashed) AES-256-CTR keys
-//!    baked into the random bytes.
+//! 2. **Прокси** создаёт собственный начальный пакет длиной 64 байта для Telegram,
+//!    используя необработанные ключи AES-256-CTR, встроенные в случайные байты.
 
 use aes::Aes256;
 use cipher::{KeyIvInit, StreamCipher};
@@ -19,10 +18,10 @@ use ctr::Ctr128BE;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 
-// ─── AES-256-CTR alias ───────────────────────────────────────────────────────
+// ─── Тип AES-256-CTR ─────────────────────────────────────────────────────────
 pub type AesCtr256 = Ctr128BE<Aes256>;
 
-// ─── MTProto constants ───────────────────────────────────────────────────────
+// ─── Константы MTProto ────────────────────────────────────────────────────────
 pub const HANDSHAKE_LEN: usize = 64;
 pub const SKIP_LEN: usize = 8; // random prefix bytes before the prekey
 const PREKEY_LEN: usize = 32;
@@ -34,8 +33,8 @@ pub const PROTO_TAG_ABRIDGED: [u8; 4] = [0xef, 0xef, 0xef, 0xef];
 pub const PROTO_TAG_INTERMEDIATE: [u8; 4] = [0xee, 0xee, 0xee, 0xee];
 pub const PROTO_TAG_SECURE: [u8; 4] = [0xdd, 0xdd, 0xdd, 0xdd];
 
-/// Protocol integer values used by the message splitter.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Числовые значения протоколов, которые использует разборщик сообщений.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ProtoTag {
     Abridged,
     Intermediate,
@@ -61,38 +60,62 @@ impl ProtoTag {
     }
 }
 
-// ─── Handshake parsing ───────────────────────────────────────────────────────
+// ─── Разбор рукопожатия ──────────────────────────────────────────────────────
 
-/// Result of a successfully parsed client handshake.
+/// Результат успешного разбора клиентского рукопожатия.
 pub struct HandshakeInfo {
-    /// Telegram DC id (absolute value, 1-5 or 203).
+    /// Номер узла Telegram DC (модуль: 1–5 или 203).
     pub dc_id: u32,
-    /// True when the client requested a media DC.
+    /// Истина, если клиент запросил медиасервер.
     pub is_media: bool,
-    /// Which MTProto transport protocol the client wants.
+    /// Транспортный протокол MTProto, выбранный клиентом.
     pub proto: ProtoTag,
-    /// Raw `prekey ∥ iv` slice from the client handshake (bytes [8..56]).
-    /// Kept for key derivation of the client ↔ proxy ciphers.
+    /// Необработанные `prekey ∥ iv` из клиентского рукопожатия (байты [8..56]).
+    /// Используются для получения ключей шифров между клиентом и прокси.
     pub prekey_and_iv: [u8; PREKEY_LEN + IV_LEN],
 }
 
-/// Try to parse a 64-byte MTProto obfuscation handshake.
+/// Префиксы, которые Telegram/HTTP/TLS уже заняли: такой поток не может быть
+/// obfuscated2. C `reserved_handshake_prefix`.
+pub(crate) fn reserved_handshake_prefix(packet: &[u8; HANDSHAKE_LEN]) -> bool {
+    if packet[0] == 0xef || packet[4..8] == [0, 0, 0, 0] {
+        return true;
+    }
+    matches!(
+        &packet[..4],
+        b"HEAD"
+            | b"POST"
+            | b"GET "
+            | [0xee, 0xee, 0xee, 0xee]
+            | [0xdd, 0xdd, 0xdd, 0xdd]
+            | [0x16, 0x03, 0x01, 0x02]
+    )
+}
+
+/// Разобрать рукопожатие обфускации MTProto длиной 64 байта.
 ///
-/// Returns `None` if the handshake does not decode to a valid protocol tag
-/// (wrong secret, corrupt data, or a direct connection probe).
+/// Возвращает `None`, если метка протокола не распознана
+/// (неверный секрет, повреждённые данные или прямая проверка соединения).
 pub fn parse_handshake(handshake: &[u8; HANDSHAKE_LEN], secret: &[u8]) -> Option<HandshakeInfo> {
+    if reserved_handshake_prefix(handshake) {
+        return None;
+    }
     let prekey = &handshake[SKIP_LEN..SKIP_LEN + PREKEY_LEN];
     let iv = &handshake[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN];
 
-    // Key = SHA-256(prekey ∥ secret)
-    let key = {
+    // Прямой obfuscated2 (без proxy-secret) использует prekey как ключ;
+    // секретный режим — SHA-256(prekey ∥ secret). Это расхождение было
+    // обнаружено C/Rust differential-тестом TG5.
+    let key: [u8; 32] = if secret.is_empty() {
+        prekey.try_into().expect("prekey имеет длину 32")
+    } else {
         let mut h = Sha256::new();
         h.update(prekey);
         h.update(secret);
-        h.finalize()
+        h.finalize().into()
     };
 
-    // Decrypt the entire handshake to reveal proto_tag and dc_idx.
+    // Расшифровать всё рукопожатие, чтобы получить proto_tag и dc_idx.
     let mut buf = *handshake;
     let mut cipher = make_cipher(&key, iv);
     cipher.apply_keystream(&mut buf);
@@ -116,9 +139,9 @@ pub fn parse_handshake(handshake: &[u8; HANDSHAKE_LEN], secret: &[u8]) -> Option
     })
 }
 
-// ─── Relay init generation ───────────────────────────────────────────────────
+// ─── Создание начального пакета прокси ───────────────────────────────────────
 
-// First bytes that Telegram rejects as obfuscation init (plain-text HTTP, TLS…)
+// Первые байты, которые Telegram отвергает как начало обфускации (HTTP, TLS…)
 const RESERVED_FIRST_BYTES: &[u8] = &[0xef];
 const RESERVED_STARTS: &[[u8; 4]] = &[
     [0x48, 0x45, 0x41, 0x44], // HEAD
@@ -130,24 +153,24 @@ const RESERVED_STARTS: &[[u8; 4]] = &[
 ];
 const RESERVED_CONTINUE: [u8; 4] = [0x00, 0x00, 0x00, 0x00];
 
-/// Generate a 64-byte obfuscation init packet for the Telegram backend.
+/// Создать начальный пакет обфускации длиной 64 байта для Telegram.
 ///
-/// The relay uses raw (non-secret-hashed) AES-256-CTR keys embedded in the
-/// random bytes, so Telegram can verify the packet without knowing our secret.
+/// Прокси встраивает в случайные байты необработанные ключи AES-256-CTR,
+/// поэтому Telegram может проверить пакет без знания секрета прокси.
 ///
-/// `dc_idx` is the signed DC index: positive for normal DCs, negative for
-/// media DCs (matching Telegram's convention).
+/// `dc_idx` — знаковый номер DC: положительный для обычного узла,
+/// отрицательный для медиасервера, как принято в Telegram.
 pub fn generate_relay_init(proto: ProtoTag, dc_idx: i16) -> [u8; HANDSHAKE_LEN] {
     let proto_tag = proto.as_bytes();
     let dc_bytes = dc_idx.to_le_bytes();
 
     loop {
-        // Generate 64 random bytes.
+        // Сгенерировать 64 случайных байта.
         let mut rnd = [0u8; HANDSHAKE_LEN];
         rand::rng().fill_bytes(&mut rnd);
 
-        // Reject reserved prefixes that Telegram or intermediate proxies
-        // would misinterpret as an HTTP/TLS connection.
+        // Исключить зарезервированные префиксы, которые Telegram или прокси
+        // могут принять за начало HTTP- или TLS-соединения.
         if RESERVED_FIRST_BYTES.contains(&rnd[0]) {
             continue;
         }
@@ -160,18 +183,18 @@ pub fn generate_relay_init(proto: ProtoTag, dc_idx: i16) -> [u8; HANDSHAKE_LEN] 
             continue;
         }
 
-        // Encryption key and IV are embedded raw in bytes [8..56].
+        // Необработанные ключ и вектор инициализации помещаются в [8..56].
         let enc_key = &rnd[SKIP_LEN..SKIP_LEN + PREKEY_LEN];
         let enc_iv = &rnd[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN];
         let mut cipher = make_cipher(enc_key, enc_iv);
 
-        // Encrypt a copy of the random bytes to obtain the CTR keystream.
+        // Зашифровать копию случайных байтов, чтобы получить поток CTR.
         let mut encrypted = rnd;
         cipher.apply_keystream(&mut encrypted);
 
-        // Positions [56..64]: XOR the plaintext tail (proto_tag ∥ dc_idx ∥ pad)
-        // with the keystream at those positions.  This embeds the metadata in
-        // a way that Telegram can recover after decrypting with the same cipher.
+        // Для [56..64] объединить XOR-операцией открытый хвост (proto_tag ∥ dc_idx ∥ pad)
+        // с соответствующими байтами потока. Telegram восстановит метаданные
+        // при расшифровке тем же шифром.
         let mut tail_plain = [0u8; 8];
         tail_plain[..4].copy_from_slice(&proto_tag);
         tail_plain[4..6].copy_from_slice(&dc_bytes);
@@ -179,7 +202,7 @@ pub fn generate_relay_init(proto: ProtoTag, dc_idx: i16) -> [u8; HANDSHAKE_LEN] 
 
         let mut result = rnd;
         for i in 0..8 {
-            // keystream[56+i] = encrypted[56+i] XOR rnd[56+i]
+            // Потоковый ключ: keystream[56+i] = encrypted[56+i] XOR rnd[56+i].
             let ks = encrypted[PROTO_TAG_POS + i] ^ rnd[PROTO_TAG_POS + i];
             result[PROTO_TAG_POS + i] = tail_plain[i] ^ ks;
         }
@@ -188,36 +211,45 @@ pub fn generate_relay_init(proto: ProtoTag, dc_idx: i16) -> [u8; HANDSHAKE_LEN] 
     }
 }
 
-// ─── Cipher construction ─────────────────────────────────────────────────────
+// ─── Создание шифра ──────────────────────────────────────────────────────────
 
-/// Build an AES-256-CTR cipher from a 32-byte key and 16-byte IV.
+/// Создать шифр AES-256-CTR из ключа длиной 32 байта и вектора длиной 16 байт.
 pub fn make_cipher(key: &[u8], iv: &[u8]) -> AesCtr256 {
-    AesCtr256::new_from_slices(key, iv).expect("key must be 32 bytes and iv must be 16 bytes")
+    AesCtr256::new_from_slices(key, iv)
+        .expect("ключ должен содержать 32 байта, вектор инициализации — 16 байт")
 }
 
-/// Apply a cipher's keystream to `data` in place.
+/// Создать обратный obfuscated2 CTR-поток для расшифровки данных Telegram.
+pub(crate) fn direct_server_stream_cipher(init: &[u8; HANDSHAKE_LEN]) -> AesCtr256 {
+    let mut reversed = [0_u8; PREKEY_LEN + IV_LEN];
+    for (to, from) in reversed.iter_mut().zip(init[SKIP_LEN..56].iter().rev()) {
+        *to = *from;
+    }
+    make_cipher(&reversed[..PREKEY_LEN], &reversed[PREKEY_LEN..])
+}
+
+/// Применить поток шифра к `data` на месте.
 ///
-/// The one operation every caller of [`make_cipher`] and
-/// [`build_connection_ciphers`] needs, without the `cipher` crate's
-/// `StreamCipher` trait having to be in scope — which a caller outside this
-/// crate (an integration test speaking the server half of the transport, say)
-/// cannot bring in on its own.
+/// Единая операция для вызывающих функций [`make_cipher`] и
+/// [`build_connection_ciphers`]. Она не требует подключать признак `StreamCipher`
+/// из crate `cipher`; его не может подключить код вне этого crate,
+/// например интеграционный тест стороны сервера.
 pub fn apply_keystream(cipher: &mut AesCtr256, data: &mut [u8]) {
     cipher.apply_keystream(data);
 }
 
-// ─── Client handshake generation (our proxy acting as a client to upstream) ──
+// ─── Создание клиентского рукопожатия для удалённого прокси ───────────────────
 
-/// Generate a 64-byte MTProto obfuscation handshake that our proxy sends to
-/// an upstream MTProto proxy, plus the two AES-256-CTR ciphers for the session.
+/// Создать рукопожатие MTProto длиной 64 байта для удалённого прокси
+/// и два шифра AES-256-CTR для сеанса.
 ///
-/// Returns `(handshake, enc, dec)` where:
-/// - `handshake` is the 64 bytes to send to the upstream proxy.
-/// - `enc` encrypts data we send upstream (fast-forwarded 64 bytes).
-/// - `dec` decrypts data we receive from upstream.
+/// Возвращает `(handshake, enc, dec)`, где:
+/// - `handshake` — 64 байта для отправки удалённому прокси;
+/// - `enc` шифрует исходящие данные; поток продвинут на 64 байта;
+/// - `dec` расшифровывает данные, полученные от удалённого прокси.
 ///
-/// The upstream proxy parses our handshake with `SHA-256(prekey ∥ upstream_secret)`
-/// and then routes the connection to the requested `dc_idx`.
+/// Удалённый прокси разбирает рукопожатие через `SHA-256(prekey ∥ upstream_secret)`
+/// и направляет соединение к узлу `dc_idx`.
 pub fn generate_client_handshake(
     secret: &[u8],
     dc_idx: i16,
@@ -230,7 +262,7 @@ pub fn generate_client_handshake(
         let mut raw = [0u8; HANDSHAKE_LEN];
         rand::rng().fill_bytes(&mut raw);
 
-        // Reject reserved prefixes (same rules as generate_relay_init).
+        // Исключить зарезервированные префиксы по тем же правилам, что и в generate_relay_init.
         if RESERVED_FIRST_BYTES.contains(&raw[0]) {
             continue;
         }
@@ -241,8 +273,8 @@ pub fn generate_client_handshake(
             continue;
         }
 
-        // Derive key and IV from the raw (pre-modification) bytes so the
-        // upstream proxy can reproduce them from the handshake it receives.
+        // Получить ключ и вектор из исходных байтов до изменения, чтобы
+        // удалённый прокси мог восстановить их из рукопожатия.
         let key = {
             let mut h = Sha256::new();
             h.update(&raw[SKIP_LEN..SKIP_LEN + PREKEY_LEN]);
@@ -251,12 +283,12 @@ pub fn generate_client_handshake(
         };
         let iv = &raw[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN];
 
-        // Obtain the full keystream by encrypting a zero buffer.
+        // Получить полный поток шифра, зашифровав нулевой буфер.
         let mut keystream = [0u8; HANDSHAKE_LEN];
         make_cipher(&key, iv).apply_keystream(&mut keystream);
 
-        // Embed proto_tag and dc_idx at positions [56..64] by XOR-ing with the
-        // keystream so the upstream proxy sees the correct values after decryption.
+        // Встроить proto_tag и dc_idx в [56..64] через XOR с потоком,
+        // чтобы после расшифровки удалённый прокси получил исходные значения.
         let mut handshake = raw;
         for i in 0..4 {
             handshake[PROTO_TAG_POS + i] = proto_bytes[i] ^ keystream[PROTO_TAG_POS + i];
@@ -264,11 +296,12 @@ pub fn generate_client_handshake(
         for i in 0..2 {
             handshake[DC_IDX_POS + i] = dc_bytes[i] ^ keystream[DC_IDX_POS + i];
         }
-        // handshake[62..64] stays as the original random raw bytes — these two
-        // padding bytes are not interpreted by the upstream proxy and can be arbitrary.
+        // Оставить handshake[62..64] случайными байтами: удалённый прокси
+        // не интерпретирует это заполнение.
 
-        // Build enc cipher (what we use to encrypt data sent to upstream).
-        // This mirrors the upstream's clt_dec cipher: same key/IV, fast-forwarded 64 bytes.
+        // Создать enc для шифрования данных, отправляемых удалённому прокси.
+        // Это соответствует clt_dec на удалённом прокси: тот же ключ и вектор,
+        // поток продвинут на 64 байта.
         let enc_key = {
             let mut h = Sha256::new();
             h.update(&handshake[SKIP_LEN..SKIP_LEN + PREKEY_LEN]);
@@ -278,10 +311,11 @@ pub fn generate_client_handshake(
         let enc_iv = &handshake[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN];
         let mut enc = make_cipher(&enc_key, enc_iv);
         let mut dummy = [0u8; HANDSHAKE_LEN];
-        enc.apply_keystream(&mut dummy); // fast-forward past the handshake bytes
+        enc.apply_keystream(&mut dummy); // пропустить байты рукопожатия в потоке
 
-        // Build dec cipher (what we use to decrypt data from upstream).
-        // This mirrors the upstream's clt_enc cipher: reversed prekey+IV, not fast-forwarded.
+        // Создать dec для расшифровки данных от удалённого прокси.
+        // Это соответствует clt_enc на удалённом прокси: обратные prekey+iv,
+        // поток не продвигается.
         let reversed: Vec<u8> = handshake[SKIP_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN]
             .iter()
             .rev()
@@ -300,31 +334,31 @@ pub fn generate_client_handshake(
     }
 }
 
-// ─── Client ↔ proxy ciphers ──────────────────────────────────────────────────
+// ─── Шифры клиента и прокси ──────────────────────────────────────────────────
 
-/// All four AES-256-CTR ciphers needed for one proxied connection.
+/// Четыре шифра AES-256-CTR для одного проксируемого соединения.
 pub struct ConnectionCiphers {
-    /// Decrypt data arriving from the client (client → proxy direction).
+    /// Расшифровать данные от клиента (направление клиент → прокси).
     pub clt_dec: AesCtr256,
-    /// Encrypt data being sent to the client (proxy → client direction).
+    /// Зашифровать данные для клиента (направление прокси → клиент).
     pub clt_enc: AesCtr256,
-    /// Encrypt data being forwarded to Telegram (proxy → Telegram direction).
+    /// Зашифровать данные для Telegram (направление прокси → Telegram).
     pub tg_enc: AesCtr256,
-    /// Decrypt data arriving from Telegram (Telegram → proxy direction).
+    /// Расшифровать данные от Telegram (направление Telegram → прокси).
     pub tg_dec: AesCtr256,
 }
 
-/// Build the four connection ciphers from the parsed handshake.
+/// Создать четыре шифра соединения из разобранного рукопожатия.
 ///
-/// `prekey_and_iv` is `handshake[8..56]` — the raw (unencrypted) prekey+IV
-/// that the client embedded in the init packet.
+/// `prekey_and_iv` — необработанные prekey и вектор инициализации из
+/// `handshake[8..56]`, встроенные клиентом в начальный пакет.
 pub fn build_connection_ciphers(
     prekey_and_iv: &[u8; PREKEY_LEN + IV_LEN],
     secret: &[u8],
     relay_init: &[u8; HANDSHAKE_LEN],
 ) -> ConnectionCiphers {
-    // ── Client-side ciphers ────────────────────────────────────────────────
-    // Decryption key = SHA-256(client_prekey ∥ secret)
+    // ── Шифры со стороны клиента ────────────────────────────────────────────
+    // Ключ расшифровки = SHA-256(client_prekey ∥ secret).
     let clt_dec_key = {
         let mut h = Sha256::new();
         h.update(&prekey_and_iv[..PREKEY_LEN]);
@@ -333,7 +367,7 @@ pub fn build_connection_ciphers(
     };
     let clt_dec_iv = &prekey_and_iv[PREKEY_LEN..];
 
-    // Encryption uses the *reversed* prekey+IV pair.
+    // Для шифрования используется обратная пара prekey и вектора инициализации.
     let reversed: Vec<u8> = prekey_and_iv.iter().rev().copied().collect();
     let clt_enc_key = {
         let mut h = Sha256::new();
@@ -346,14 +380,14 @@ pub fn build_connection_ciphers(
     let mut clt_dec = make_cipher(&clt_dec_key, clt_dec_iv);
     let clt_enc = make_cipher(&clt_enc_key, clt_enc_iv);
 
-    // Fast-forward the client decryptor past the 64-byte handshake the client
-    // already sent.  The CTR keystream used there must not be reused.
+    // Продвинуть расшифровщик за уже отправленное 64-байтовое рукопожатие:
+    // использованный поток CTR нельзя применять повторно.
     let mut dummy = [0u8; HANDSHAKE_LEN];
     clt_dec.apply_keystream(&mut dummy);
 
-    // ── Relay-side ciphers ─────────────────────────────────────────────────
-    // The relay uses RAW keys (no secret hash) — Telegram knows the keys
-    // directly from the bytes embedded in the relay init packet.
+    // ── Шифры со стороны прокси ─────────────────────────────────────────────
+    // Прокси использует необработанные ключи без хеша секрета; Telegram знает
+    // их из байтов начального пакета.
     let relay_enc_key = &relay_init[SKIP_LEN..SKIP_LEN + PREKEY_LEN];
     let relay_enc_iv = &relay_init[SKIP_LEN + PREKEY_LEN..SKIP_LEN + PREKEY_LEN + IV_LEN];
 
@@ -368,8 +402,7 @@ pub fn build_connection_ciphers(
     let mut tg_enc = make_cipher(relay_enc_key, relay_enc_iv);
     let tg_dec = make_cipher(relay_dec_key, relay_dec_iv);
 
-    // Fast-forward the relay encryptor past the 64-byte relay init that we
-    // already sent to Telegram.
+    // Продвинуть шифровщик прокси за уже отправленный Telegram пакет длиной 64 байта.
     tg_enc.apply_keystream(&mut dummy);
 
     ConnectionCiphers {

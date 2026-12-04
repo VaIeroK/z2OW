@@ -1,14 +1,25 @@
-//! Параметры единственного режима OpenWrt: прозрачного перехвата MTProto.
+//! Параметры прозрачного перехвата MTProto.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 
 use crate::outbound::OutboundConnector;
 
 const MAX_CF_WORKER_DOMAINS: usize = 8;
+
+/// Транспорт исходящего соединения с публичным Cloudflare proxy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum CfTransportMode {
+    /// Сначала plain WebSocket на порту 80, затем TLS/WSS на 443.
+    Auto,
+    /// Только plain WebSocket на порту 80.
+    Plain,
+    /// Только TLS/WSS на порту 443.
+    Tls,
+}
 
 fn validate_cf_worker_domain_count(count: usize) -> Result<(), String> {
     if count > MAX_CF_WORKER_DOMAINS {
@@ -143,12 +154,29 @@ fn parse_ws_hedge_limit(value: &str) -> Result<usize, String> {
 #[command(
     name = "tg-ws-proxy",
     version,
-    about = "Прозрачный Telegram MTProto → WSS-прокси для OpenWrt"
+    about = "Прозрачный Telegram MTProto → WSS-прокси",
+    help_template = "{about}\n\nИспользование: {usage}\n\nПараметры:\n{all-args}"
 )]
 pub struct Config {
     /// Выполнить разовую проверку маршрутов Telegram и завершить работу.
     #[arg(long, env = "TG_CHECK")]
     pub check: bool,
+
+    /// Проверить маршруты в работающем прокси и обновить выбор маршрута.
+    #[arg(long, requires = "check")]
+    pub check_live: bool,
+
+    /// Дополнительно проверить публичный пул Cloudflare.
+    #[arg(long, requires = "check")]
+    pub check_extended: bool,
+
+    /// Записывать промежуточные результаты диагностики в локальный файл.
+    #[arg(long)]
+    pub check_progress_path: Option<PathBuf>,
+
+    /// PEM-набор доверенных корней для проверки TLS при защищённом DNS-разрешении.
+    #[arg(long, env = "TG_CA_BUNDLE")]
+    pub ca_bundle: Option<PathBuf>,
 
     /// Вывести снимок работающего экземпляра через локальный Unix-сокет.
     #[arg(long)]
@@ -162,11 +190,11 @@ pub struct Config {
     )]
     pub stats_socket_path: PathBuf,
 
-    /// TCP-порты перехвата, заданные политикой OpenWrt.
+    /// TCP-порты перехвата, заданные платформенным адаптером.
     #[arg(long = "transparent-ports", value_delimiter = ',')]
     pub transparent_ports: Vec<u16>,
 
-    /// CIDR диапазоны Telegram, заданные политикой OpenWrt.
+    /// CIDR-диапазоны Telegram, заданные платформенным адаптером.
     #[arg(long = "transparent-cidrs", value_delimiter = ',')]
     pub transparent_cidrs: Vec<String>,
 
@@ -178,7 +206,7 @@ pub struct Config {
     )]
     pub dc_map_path: PathBuf,
 
-    /// Путь атомарного списка адресов DC для адаптера OpenWrt.
+    /// Путь атомарного списка адресов DC для платформенного адаптера.
     #[arg(
         long,
         env = "TG_DC_MAP_ENDPOINTS_PATH",
@@ -194,7 +222,7 @@ pub struct Config {
     #[arg(long, default_value_t = 1443, env = "TG_PORT")]
     pub port: u16,
 
-    /// Адрес прослушивания. OpenWrt задаёт `::` для IPv4 и IPv6.
+    /// Адрес прослушивания. Значение `::` принимает IPv4 и IPv6.
     #[arg(long, env = "TG_HOST")]
     pub host: Option<String>,
 
@@ -233,11 +261,28 @@ pub struct Config {
     #[arg(long = "cf-balance", env = "TG_CF_BALANCE")]
     pub cf_balance: bool,
 
+    /// Транспорт CF Proxy и Worker: auto, plain (WS/80) или tls (WSS/443).
+    #[arg(
+        long = "cf-transport",
+        env = "TG_CF_TRANSPORT",
+        value_enum,
+        default_value = "tls"
+    )]
+    pub cf_transport: CfTransportMode,
+
     /// Предпочтительные IP адреса Cloudflare edge.
     #[arg(long = "cf-ip", value_delimiter = ',', env = "TG_CF_IP")]
     pub cf_ips: Vec<IpAddr>,
 
-    /// Порядок выбора direct WSS и Cloudflare WSS.
+    /// Разрешить прямой WSS к Telegram, в том числе в диагностике.
+    #[arg(
+        long, env = "TG_DIRECT_WSS", default_value_t = true,
+        action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true",
+        require_equals = true
+    )]
+    pub direct_wss: bool,
+
+    /// Порядок выбора маршрутов при включённом direct WSS.
     #[arg(
         long = "ws-routing",
         value_enum,
@@ -391,7 +436,21 @@ pub fn split_cli_args(line: &str) -> Result<Vec<String>, String> {
 
 impl Config {
     pub fn from_args() -> Self {
-        let config = Self::try_parse().unwrap_or_else(|error| error.exit());
+        let mut command = Self::command();
+        command.build();
+        let matches = command
+            .mut_arg("help", |argument| {
+                argument
+                    .help("Показать эту справку")
+                    .long_help("Показать эту справку")
+            })
+            .mut_arg("version", |argument| {
+                argument
+                    .help("Показать версию")
+                    .long_help("Показать версию")
+            })
+            .get_matches();
+        let config = Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
         validate_cf_worker_domain_count(config.cf_worker_domains.len()).unwrap_or_else(|error| {
             clap::Error::raw(clap::error::ErrorKind::ValueValidation, error).exit()
         });
@@ -467,7 +526,7 @@ impl Config {
     }
 
     pub fn outbound_connector(&self) -> OutboundConnector {
-        OutboundConnector::direct().with_socket_mark(Some(0x4000_0000))
+        OutboundConnector::direct().with_socket_mark(Some(crate::outbound::BYPASS_MARK))
     }
 
     pub fn bind_host(&self) -> String {

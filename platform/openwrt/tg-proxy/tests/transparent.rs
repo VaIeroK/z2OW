@@ -22,11 +22,11 @@ fn transparent_mode_is_implicit_and_legacy_switch_is_rejected() {
 }
 
 #[test]
-fn transparent_init_accepts_dc_and_media_marker_without_a_proxy_secret() {
+fn transparent_init_does_not_use_dc_and_media_marker_without_a_proxy_secret() {
     let init = generate_relay_init(ProtoTag::Intermediate, -4);
     let parsed = parse_client_init(&init).expect("корректный obfuscated2-пакет без секрета");
-    assert_eq!(parsed.dc, Some(4));
-    assert!(parsed.is_media);
+    assert_eq!(parsed.dc, None);
+    assert!(!parsed.is_media);
     assert_eq!(parsed.proto, ProtoTag::Intermediate);
 }
 
@@ -219,20 +219,20 @@ fn transparent_packet_framing_survives_partial_tcp_reads_without_changing_cipher
 }
 
 #[test]
-fn transparent_init_accepts_cdn_dc_203() {
+fn transparent_init_does_not_treat_an_unauthenticated_hint_as_a_cdn_dc() {
     let init = generate_relay_init(ProtoTag::PaddedIntermediate, 203);
     let parsed = parse_client_init(&init).expect("начальный пакет DC203");
-    assert_eq!(parsed.dc, Some(203));
+    assert_eq!(parsed.dc, None);
     assert!(!parsed.is_media);
 }
 
 #[test]
-fn transparent_init_preserves_dynamic_dc_and_rejects_random_data() {
+fn transparent_init_ignores_unverified_dc_and_rejects_random_data() {
     let parsed = parse_client_init(&generate_relay_init(ProtoTag::Intermediate, 6)).unwrap();
-    assert_eq!(parsed.dc, Some(6));
+    assert_eq!(parsed.dc, None);
     let parsed = parse_client_init(&generate_relay_init(ProtoTag::Intermediate, -301)).unwrap();
-    assert_eq!(parsed.dc, Some(301));
-    assert!(parsed.is_media);
+    assert_eq!(parsed.dc, None);
+    assert!(!parsed.is_media);
     assert!(parse_client_init(&[0; 64]).is_none());
 }
 

@@ -26,7 +26,7 @@ fi
 if [ "\$1 \$2" = "list chain" ]; then
     case "\$5" in
       z2k_tg_dst_pre|z2k_tg_dst_out)
-        [ "\$5" = z2k_tg_dst_out ] && echo 'meta mark 0x40000000 return'
+        [ "\$5" = z2k_tg_dst_out ] && printf '%s\n' 'meta mark & 0x10000000 == 0x10000000 counter packets 0 bytes 0 return' 'meta mark 0x40000000 return'
         for port in \$(printf '%s' "\$Z2K_TG_TCP_PORTS" | tr ',' ' '); do
             echo "tcp dport \$port ip daddr @z2k_tg_dc4 counter packets 0 bytes 0 redirect to :1443"
             echo "tcp dport \$port ip6 daddr @z2k_tg_dc6 counter packets 0 bytes 0 redirect to :1443"
@@ -98,13 +98,14 @@ assert_contains "procd передаёт Rust все заданные Worker-до
 assert_eq "запуск TG включает периодическую сверку manifest и nft" 1 "$(grep -c '^install$' "$_tg_cron_log" || true)"
 assert_not_contains "настройки старого релея не передаются Rust" "$T/procd.log" 'Z2K_RELAY_SECRET|Z2K_RELAY_URL|relay-id-file'
 _policy_port_count="$(z2k_ow_tg_ports | wc -l | tr -d ' ')"
-_expected_rules=$((_policy_port_count * 4 + 3))
+_expected_rules=$((_policy_port_count * 4 + 4))
 assert_eq "созданы правила для настроенных портов и защитные правила" "$_expected_rules" "$(grep -c '^nft:add rule' "$T/nft.log")"
 for _port in $(z2k_ow_tg_ports); do
     assert_eq "TCP/$_port перенаправлен для IPv4 и IPv6 в двух хуках" 4 \
         "$(grep -c "dport $_port .*redirect to :1443" "$T/nft.log")"
 done
-assert_contains "метка исходящего Rust-сокета предотвращает цикл перенаправления" "$T/nft.log" 'meta mark 0x40000000 return'
+assert_contains "метка исходящего Rust-сокета предотвращает цикл перенаправления" "$T/nft.log" \
+    'meta mark & 0x10000000 == 0x10000000 counter return'
 assert_not_contains "TCP/80 не получает правило без адресного набора Telegram" "$T/nft.log" \
     'tcp dport 80 counter redirect'
 assert_not_contains "старый Go-слушатель не запускается" "$T/procd.log" 'tg-mtproxy-client|1444'

@@ -25,6 +25,10 @@ tokio = { version = "1", features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+bytes = "1"
+flate2 = "1.1"
+h2 = "0.4"
+http = "1"
 grammers-crypto = "0.10.0"
 grammers-mtproto = "0.10.0"
 grammers-tl-types = "0.10.0"
@@ -78,6 +82,7 @@ rustls = { version = "0.23", default-features = false, features = [
     "logging",
 ] }
 rustls-pki-types = "1"
+rustls-pemfile = "2"
 # Встроенное хранилище корневых сертификатов Mozilla для TLS-коннектора.
 webpki-roots = "0.26"
 # Асинхронные TLS-потоки для HTTPS GET в default_domains.

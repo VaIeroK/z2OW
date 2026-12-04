@@ -1,3 +1,4 @@
+use std::io::Read as _;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,15 +20,22 @@ use tungstenite::Message;
 use crate::config::default_dc_bootstrap_ips;
 use crate::crypto::ProtoTag;
 use crate::dc_map::{DcEndpoint, DcSnapshot, write_endpoint_manifest};
+use crate::routing::{RouteFeedback, confirm_route, reject_route};
 use crate::runtime::Runtime;
 use crate::splitter::MsgSplitter;
 use crate::transparent::direct_stream_ciphers;
 use crate::ws_client::{
-    CfDialOpts, TgWsStream, connect_cf_worker_ws_for_dc_with_outbound_opts,
+    CfDialOpts, TgWsStream, cf_pool_tls_name, connect_cf_worker_ws_for_dc_with_outbound_opts,
     connect_cf_ws_for_dc_with_outbound_opts,
 };
 
 const TELEGRAM_TCP_PORT: u16 = 443;
+/// TL `gzip_packed#3072cfa1`.
+const GZIP_PACKED_CONSTRUCTOR: u32 = 0x3072_cfa1;
+/// Верхний предел распакованного `help.getConfig`, как C `TG_CONFIG_MAX_UNPACKED`.
+const CONFIG_MAX_UNPACKED: usize = 1024 * 1024;
+/// C `TG_CONFIG_MAX_GZIP_DEPTH`.
+const CONFIG_MAX_GZIP_DEPTH: usize = 4;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_PACKET_BYTES: usize = 1024 * 1024;
@@ -35,7 +43,10 @@ const MAX_BOOTSTRAP_ATTEMPTS: usize = 3;
 const MAX_DISCOVERY_WORKER_ATTEMPTS: usize = 3;
 const MIN_REFRESH_SECS: u64 = 60 * 60;
 const MAX_REFRESH_SECS: u64 = 7 * 24 * 60 * 60;
-const OPENWRT_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+const ON_DEMAND_REFRESH_COOLDOWN: Duration = Duration::from_secs(60);
+const PLATFORM_SYNC_RETRY_SECS: u64 = 5 * 60;
+const PLATFORM_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+static PLATFORM_SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 // Идентификатор официального Telegram Android; для help.getConfig api_hash и вход в аккаунт не нужны.
 const TELEGRAM_CONFIG_API_ID: i32 = 4;
 
@@ -67,22 +78,28 @@ pub async fn fetch_config(runtime: &Runtime) -> Result<DcSnapshot, String> {
         };
         for domain in worker_domains_for_discovery(runtime)
             .iter()
+            .filter(|domain| !crate::routing::worker_domain_cooling(domain))
             .take(MAX_DISCOVERY_WORKER_ATTEMPTS)
         {
             match fetch_from_worker(runtime, domain, address, dc).await {
                 Ok(snapshot) => {
-                    runtime.stats().record_worker_success(domain);
                     return Ok(snapshot);
                 }
                 Err(error) => {
-                    runtime.stats().record_worker_failure(domain, &error);
                     failures.push(format!("DC{dc} через Worker {domain}: {error}"));
                 }
             }
         }
-        match fetch_from_cf_dc(runtime, dc, &cf_domains.domains).await {
-            Ok(snapshot) => return Ok(snapshot),
-            Err(error) => failures.push(format!("DC{dc} через WSS: {error}")),
+        for domain in cf_domains
+            .domains
+            .iter()
+            .filter(|domain| !runtime.cf_domain_pool().is_rate_limited(domain))
+            .take(MAX_BOOTSTRAP_ATTEMPTS)
+        {
+            match fetch_from_cf_dc(runtime, dc, address, domain).await {
+                Ok(snapshot) => return Ok(snapshot),
+                Err(error) => failures.push(format!("DC{dc} через CF Proxy {domain}: {error}")),
+            }
         }
     }
 
@@ -103,15 +120,75 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let started = std::time::Instant::now();
+    let deadline = tokio::time::Instant::now() + EXCHANGE_TIMEOUT;
     let mut transport = Obfuscated::new(Intermediate::new());
     let mut wire = Vec::with_capacity(16 * 1024);
-    let (request, _) = authentication::step1()
-        .map_err(|error| format!("req_pq_multi: не удалось создать запрос: {error}"))?;
-    let response = exchange_plain(stream, &mut transport, &mut wire, &request)
+    let (nonce, mut packet) = plain_probe_request()?;
+    transport.pack(&mut packet);
+    tokio::time::timeout_at(deadline, stream.write_all(packet.as_ref()))
         .await
-        .map_err(|error| format!("req_pq_multi: {error}"))?;
-    parse_res_pq_response(&response)?;
+        .map_err(|_| "req_pq_multi: истекло время передачи запроса".to_string())?
+        .map_err(|error| format!("req_pq_multi: передача запроса: {error}"))?;
+    let payload = tokio::time::timeout_at(
+        deadline,
+        read_transport_packet(stream, &mut transport, &mut wire),
+    )
+    .await
+    .map_err(|_| "req_pq_multi: истекло время ожидания ответа".to_string())??;
+    validate_res_pq_probe_response(&payload, nonce)?;
     Ok(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
+}
+
+pub(crate) fn plain_probe_request() -> Result<([u8; 16], DequeBuffer<u8>), String> {
+    let nonce: [u8; 16] = rand::random();
+    let request = grammers_tl_types::functions::ReqPqMulti { nonce }.to_bytes();
+    let mut mtp = Plain::new();
+    let mut packet = DequeBuffer::with_capacity(request.len() + 64, 0);
+    if mtp.push(&mut packet, &request).is_none() || mtp.finalize(&mut packet).is_none() {
+        return Err("req_pq_multi: не удалось сформировать plain-сообщение".to_string());
+    }
+    Ok((nonce, packet))
+}
+
+/// C `parse_plain_response` + `parse_res_pq`: точная длина plain-сообщения,
+/// совпадение nonce, pq 1..8 байт, 1..64 fingerprint и отсутствие хвоста.
+pub(crate) fn validate_res_pq_probe_response(
+    payload: &[u8],
+    nonce: [u8; 16],
+) -> Result<(), String> {
+    if payload.len() < 20 {
+        return Err("resPQ: короткий plain-ответ".to_string());
+    }
+    if payload[..8] != [0u8; 8] {
+        return Err("resPQ: ответ не является plain-сообщением".to_string());
+    }
+    let message_id = i64::from_le_bytes(payload[8..16].try_into().expect("8 байт"));
+    if message_id <= 0 || (message_id & 3) != 1 {
+        return Err("resPQ: неверный message_id".to_string());
+    }
+    let length = u32::from_le_bytes(payload[16..20].try_into().expect("4 байта")) as usize;
+    if length == 0 || length + 20 != payload.len() {
+        return Err("resPQ: неверная длина plain-сообщения".to_string());
+    }
+    let body = &payload[20..];
+    let response = parse_res_pq_response(body)?;
+    let grammers_tl_types::enums::ResPq::Pq(parsed) = response;
+    if parsed.nonce != nonce {
+        return Err("resPQ: nonce не совпадает с запросом".to_string());
+    }
+    if parsed.pq.is_empty() || parsed.pq.len() > 8 {
+        return Err("resPQ: неверный pq".to_string());
+    }
+    if parsed.server_public_key_fingerprints.is_empty()
+        || parsed.server_public_key_fingerprints.len() > 64
+    {
+        return Err("resPQ: неверный список fingerprint".to_string());
+    }
+    let canonical = grammers_tl_types::enums::ResPq::Pq(parsed).to_bytes();
+    if canonical != body {
+        return Err("resPQ: лишние байты после ответа".to_string());
+    }
+    Ok(())
 }
 
 async fn fetch_from_dc(runtime: &Runtime, address: &str) -> Result<DcSnapshot, String> {
@@ -124,39 +201,41 @@ async fn fetch_from_dc(runtime: &Runtime, address: &str) -> Result<DcSnapshot, S
         .set_nodelay(true)
         .map_err(|error| format!("TCP_NODELAY: {error}"))?;
 
-    fetch_over_stream(&mut stream).await
+    fetch_over_stream(&mut stream, |_| {}).await
 }
 
 async fn fetch_from_cf_dc(
     runtime: &Runtime,
     dc: u32,
-    cf_domains: &[String],
+    address: &str,
+    domain: &String,
 ) -> Result<DcSnapshot, String> {
-    if cf_domains.is_empty() {
-        return Err("домены Cloudflare для WSS не настроены".to_string());
-    }
-
-    let (ws, domain, _) = connect_cf_ws_for_dc_with_outbound_opts(
+    let (ws, host, _) = connect_cf_ws_for_dc_with_outbound_opts(
         dc,
-        cf_domains,
+        std::slice::from_ref(domain),
         false,
         CONNECT_TIMEOUT,
         runtime.outbound(),
         CfDialOpts {
             cf_ips: runtime.cf_ips(),
             fail_cooldown: runtime.cf_fail_cooldown(),
+            transport: runtime.cf_transport(),
+            ca_bundle: runtime.ca_bundle(),
         },
     )
     .await;
     let ws = ws.ok_or_else(|| "Cloudflare WSS-соединение не установлено".to_string())?;
-    info!(
-        "Получение help.getConfig через проверенный WSS-маршрут DC{} ({})",
+    let host = host.ok_or_else(|| "неизвестен хост CF Proxy".to_string())?;
+    let feedback = RouteFeedback::cf_proxy(
         dc,
-        domain.as_deref().unwrap_or("домен неизвестен")
-    );
-
-    let mut stream = start_ws_byte_stream(ws);
-    fetch_over_stream(&mut stream).await
+        false,
+        address.to_owned(),
+        cf_pool_tls_name(&host).unwrap_or(domain).to_owned(),
+        Arc::clone(runtime.cf_domain_pool()),
+        runtime.cf_fail_cooldown(),
+    )
+    .with_edge(host, &ws);
+    fetch_discovered_ws_config(ws, true, &feedback).await
 }
 
 async fn fetch_from_worker(
@@ -165,7 +244,7 @@ async fn fetch_from_worker(
     address: &str,
     dc: u32,
 ) -> Result<DcSnapshot, String> {
-    let ws = connect_cf_worker_ws_for_dc_with_outbound_opts(
+    let result = connect_cf_worker_ws_for_dc_with_outbound_opts(
         worker_domain,
         address,
         dc,
@@ -175,25 +254,54 @@ async fn fetch_from_worker(
         CfDialOpts {
             cf_ips: runtime.cf_ips(),
             fail_cooldown: runtime.cf_fail_cooldown(),
+            transport: runtime.cf_transport(),
+            ca_bundle: runtime.ca_bundle(),
         },
     )
-    .await
-    .ok_or_else(|| "Worker не установил WSS-соединение".to_string())?;
+    .await;
+    let crate::ws_client::WsConnectResult::Connected(ws) = result else {
+        return Err(format!("Worker не установил WSS-соединение: {result:?}"));
+    };
     info!(
         "Получение help.getConfig через настроенный Worker {} для DC{}",
         worker_domain, dc
     );
-    let mut stream = start_ws_byte_stream(ws);
-    fetch_over_stream(&mut stream).await
+    let feedback = RouteFeedback::cf_worker(
+        dc,
+        false,
+        address,
+        worker_domain,
+        runtime.cf_fail_cooldown(),
+    )
+    .with_edge(worker_domain.to_owned(), &ws);
+    fetch_discovered_ws_config(ws, false, &feedback).await
 }
 
-pub(crate) fn start_ws_byte_stream(ws: TgWsStream) -> DuplexStream {
+async fn fetch_discovered_ws_config(
+    ws: TgWsStream,
+    framed: bool,
+    feedback: &RouteFeedback,
+) -> Result<DcSnapshot, String> {
+    let mut stream = start_ws_byte_stream(ws, framed);
+    let mut confirmed = false;
+    let result = fetch_over_stream(&mut stream, |latency| {
+        confirm_route(feedback, latency);
+        confirmed = true;
+    })
+    .await;
+    if !confirmed {
+        reject_route(feedback, true);
+    }
+    result
+}
+
+pub(crate) fn start_ws_byte_stream(ws: TgWsStream, framed: bool) -> DuplexStream {
     let (client, relay) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(bridge_ws_byte_stream(relay, ws));
+    tokio::spawn(bridge_ws_byte_stream(relay, ws, framed));
     client
 }
 
-async fn bridge_ws_byte_stream(stream: DuplexStream, ws: TgWsStream) {
+async fn bridge_ws_byte_stream(stream: DuplexStream, ws: TgWsStream, framed: bool) {
     let (mut reader, mut writer) = tokio::io::split(stream);
     let (sink, mut source) = ws.split();
     let sink = Arc::new(Mutex::new(sink));
@@ -222,6 +330,15 @@ async fn bridge_ws_byte_stream(stream: DuplexStream, ws: TgWsStream) {
                 .map_err(|error| format!("ошибка чтения bootstrap-запроса: {error}"))?;
             if length == 0 {
                 break;
+            }
+            if !framed {
+                upload_sink
+                    .lock()
+                    .await
+                    .send(Message::Binary(buffer[..length].to_vec()))
+                    .await
+                    .map_err(|error| format!("ошибка передачи в TCP-туннель Worker: {error}"))?;
+                continue;
             }
             decrypt.apply_keystream(&mut buffer[..length]);
             let packets = splitter.split_and_encrypt(&mut buffer[..length], &mut encrypt);
@@ -294,18 +411,21 @@ async fn bridge_ws_byte_stream(stream: DuplexStream, ws: TgWsStream) {
     tokio::select! {
         result = upload => {
             if let Err(error) = result {
-                warn!("Ошибка отправки bootstrap через WSS: {error}");
+                warn!("Ошибка отправки начального пакета через WSS: {error}");
             }
         }
         result = download => {
             if let Err(error) = result {
-                warn!("Ошибка получения bootstrap через WSS: {error}");
+                warn!("Ошибка получения начального пакета через WSS: {error}");
             }
         }
     }
 }
 
-async fn fetch_over_stream<S>(stream: &mut S) -> Result<DcSnapshot, String>
+async fn fetch_over_stream<S>(
+    stream: &mut S,
+    on_res_pq: impl FnOnce(Duration),
+) -> Result<DcSnapshot, String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -314,13 +434,16 @@ where
 
     let (request, state) =
         authentication::step1().map_err(|error| format!("начало авторизации MTProto: {error}"))?;
+    let started = std::time::Instant::now();
     let response = exchange_plain(stream, &mut transport, &mut wire, &request)
         .await
         .map_err(|error| format!("этап req_pq_multi: {error}"))?;
+    let latency = started.elapsed();
     let response = parse_res_pq_response(&response)?;
 
     let (request, state) = authentication::step2(state, response)
         .map_err(|error| format!("обработка resPQ: {error}"))?;
+    on_res_pq(latency);
     let response = exchange_plain(stream, &mut transport, &mut wire, &request)
         .await
         .map_err(|error| format!("этап req_DH_params: {error}"))?;
@@ -345,10 +468,7 @@ where
     let response = exchange_encrypted(stream, &mut transport, &mut wire, &mut encrypted, &request)
         .await
         .map_err(|error| format!("этап help.getConfig: {error}"))?;
-    let response = grammers_tl_types::enums::Config::from_bytes(&response)
-        .map_err(|error| format!("разбор help.getConfig: {error}"))?;
-    let grammers_tl_types::enums::Config::Config(config) = response;
-    config_to_snapshot(config)
+    config_bytes_to_snapshot(&response, unix_time())
 }
 
 fn parse_res_pq_response(bytes: &[u8]) -> Result<grammers_tl_types::enums::ResPq, String> {
@@ -506,19 +626,51 @@ where
     }
 }
 
+/// Удобная обёртка для unit-тестов; production разбирает TL-байты через
+/// [`config_bytes_to_snapshot`], как C `tg_mtproto_config_parse`.
+#[cfg(test)]
 fn config_to_snapshot(config: grammers_tl_types::types::Config) -> Result<DcSnapshot, String> {
-    let now = unix_time();
+    config_to_snapshot_at(config, unix_time())
+}
+
+/// Преобразовать `help.getConfig` в snapshot на фиксированный момент времени.
+/// C `tg_mtproto_config_parse` проверяет теперь-зависимые даты и покрытие DC,
+/// поэтому здесь вызывается тот же `validate_snapshot`.
+fn config_to_snapshot_at(
+    config: grammers_tl_types::types::Config,
+    now: i64,
+) -> Result<DcSnapshot, String> {
+    if now <= 0 {
+        return Err("время разбора help.getConfig некорректно".to_string());
+    }
     let mut endpoints = Vec::with_capacity(config.dc_options.len());
     for option in config.dc_options {
         let grammers_tl_types::enums::DcOption::Option(option) = option;
         let id = u32::try_from(option.id)
-            .map_err(|_| format!("dcOption содержит недопустимый DC ID {}", option.id))?;
+            .ok()
+            .filter(|id| (1..=999).contains(id))
+            .ok_or_else(|| format!("dcOption содержит недопустимый DC ID {}", option.id))?;
+        // C `parse_dc_option`: ip_len >= INET6_ADDRSTRLEN и встроенный NUL
+        // отвергаются до inet_pton.
+        if option.ip_address.len() >= 46 || option.ip_address.as_bytes().contains(&0) {
+            return Err(format!("dcOption DC{id} содержит неверный IP-адрес"));
+        }
         let address: IpAddr = option
             .ip_address
             .parse()
             .map_err(|_| format!("dcOption DC{id} содержит неверный IP-адрес"))?;
         let port = u16::try_from(option.port)
-            .map_err(|_| format!("dcOption DC{id} содержит неверный TCP-порт"))?;
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| format!("dcOption DC{id} содержит неверный TCP-порт"))?;
+        // C: флаг secret требует непустой секрет не длиннее 256 байт.
+        if option
+            .secret
+            .as_ref()
+            .is_some_and(|secret| secret.is_empty() || secret.len() > 256)
+        {
+            return Err(format!("dcOption DC{id} содержит неверный секрет"));
+        }
         endpoints.push(DcEndpoint {
             id,
             address,
@@ -533,7 +685,7 @@ fn config_to_snapshot(config: grammers_tl_types::types::Config) -> Result<DcSnap
             last_seen: now,
         });
     }
-    Ok(DcSnapshot {
+    let snapshot = DcSnapshot {
         schema_version: 1,
         fetched_at: now,
         config_date: i64::from(config.date),
@@ -541,7 +693,123 @@ fn config_to_snapshot(config: grammers_tl_types::types::Config) -> Result<DcSnap
         this_dc: u32::try_from(config.this_dc)
             .map_err(|_| "help.getConfig вернул неверный текущий DC".to_string())?,
         endpoints,
-    })
+    };
+    crate::dc_map::validate_snapshot(&snapshot, now)?;
+    Ok(snapshot)
+}
+
+/// Разобрать TL-байты `help.getConfig` как C `tg_mtproto_config_parse`:
+/// поддержать `gzip_packed` до 4 уровней, канонический TL и полное покрытие DC.
+pub fn config_bytes_to_snapshot(bytes: &[u8], now: i64) -> Result<DcSnapshot, String> {
+    if now <= 0 {
+        return Err("время разбора help.getConfig некорректно".to_string());
+    }
+    let mut object = bytes.to_vec();
+    for _ in 0..CONFIG_MAX_GZIP_DEPTH {
+        if object.len() < 4
+            || u32::from_le_bytes(object[..4].try_into().expect("4 байта"))
+                != GZIP_PACKED_CONSTRUCTOR
+        {
+            break;
+        }
+        object = inflate_config_gzip(&object)?;
+    }
+    if object.len() >= 4
+        && u32::from_le_bytes(object[..4].try_into().expect("4 байта")) == GZIP_PACKED_CONSTRUCTOR
+    {
+        return Err("help.getConfig превышает глубину gzip_packed".to_string());
+    }
+    let response = grammers_tl_types::enums::Config::from_bytes(&object)
+        .map_err(|error| format!("разбор help.getConfig: {error}"))?;
+    let grammers_tl_types::enums::Config::Config(config) = response;
+    // C требует точного потребления объекта: неизвестные флаги/хвост байтов
+    // не должны молча игнорироваться. Каноническая ресериализация это ловит.
+    if grammers_tl_types::enums::Config::Config(config.clone()).to_bytes() != object {
+        return Err("help.getConfig содержит неизвестные поля или лишние байты".to_string());
+    }
+    config_to_snapshot_at(config, now)
+}
+
+/// Прочитать TL `bytes` ровно как C `read_bytes`: длина, выравнивание,
+/// нулевой padding и проверка границ.
+fn read_tl_bytes<'a>(data: &'a [u8], offset: &mut usize) -> Result<&'a [u8], String> {
+    let remaining = data
+        .len()
+        .checked_sub(*offset)
+        .ok_or_else(|| "gzip_packed: смещение вне объекта".to_string())?;
+    if remaining == 0 {
+        return Err("gzip_packed: нет длины bytes".to_string());
+    }
+    let first = data[*offset];
+    let (prefix_len, count) = if first < 254 {
+        (1usize, first as usize)
+    } else if first == 254 {
+        if remaining < 4 {
+            return Err("gzip_packed: усечённая длина bytes".to_string());
+        }
+        let count = data[*offset + 1] as usize
+            | (data[*offset + 2] as usize) << 8
+            | (data[*offset + 3] as usize) << 16;
+        if count < 254 {
+            return Err("gzip_packed: неверная минимальная длина bytes".to_string());
+        }
+        (4usize, count)
+    } else {
+        return Err("gzip_packed: неверная длина bytes".to_string());
+    };
+    if prefix_len > remaining || count > remaining - prefix_len {
+        return Err("gzip_packed: длина bytes вне объекта".to_string());
+    }
+    let encoded_len = prefix_len + count;
+    let padding = (4 - (encoded_len & 3)) & 3;
+    if padding > remaining - encoded_len {
+        return Err("gzip_packed: усечённый padding".to_string());
+    }
+    for index in 0..padding {
+        if data[*offset + encoded_len + index] != 0 {
+            return Err("gzip_packed: padding не нулевой".to_string());
+        }
+    }
+    let start = *offset + prefix_len;
+    let bytes = &data[start..start + count];
+    *offset += encoded_len + padding;
+    Ok(bytes)
+}
+
+fn inflate_config_gzip(object: &[u8]) -> Result<Vec<u8>, String> {
+    let mut offset = 4;
+    let compressed = read_tl_bytes(object, &mut offset)?;
+    if offset != object.len() {
+        return Err("gzip_packed содержит лишние байты".to_string());
+    }
+    if compressed.is_empty() || compressed.len() > u32::MAX as usize {
+        return Err("gzip_packed: неверная длина".to_string());
+    }
+    let mut cursor = std::io::Cursor::new(compressed);
+    let mut expanded = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    {
+        let mut decoder = flate2::read::GzDecoder::new(&mut cursor);
+        loop {
+            match decoder.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    if expanded.len() + read > CONFIG_MAX_UNPACKED {
+                        return Err("gzip_packed превышает 1 МиБ".to_string());
+                    }
+                    expanded.extend_from_slice(&chunk[..read]);
+                }
+                Err(error) => return Err(format!("gzip_packed: {error}")),
+            }
+        }
+    }
+    if cursor.position() != compressed.len() as u64 {
+        return Err("gzip_packed: поток не消费 все входные байты".to_string());
+    }
+    if expanded.is_empty() {
+        return Err("gzip_packed пуст".to_string());
+    }
+    Ok(expanded)
 }
 
 /// Загружать официальную карту не чаще заданного интервала и не терять кэш при ошибке сети.
@@ -566,75 +834,123 @@ pub async fn refresh_loop(
         .await
         {
             Ok(count) if sync_path.is_some() => {
-                info!("Кэш DC записан и синхронизирован через OpenWrt adapter: {count} пар");
+                info!("Кэш DC записан и синхронизирован платформенным адаптером: {count} пар");
             }
             Ok(count) => {
-                info!(
-                    "Manifest кэша Telegram DC обновлён: {count} пар; event adapter не задан, cron остаётся резервным механизмом"
-                );
+                info!("Манифест кэша Telegram DC обновлён: {count} пар; адаптер событий не задан");
             }
-            Err(error) => warn!(
-                "Не удалось записать manifest или синхронизировать кэш DC; прежнее nft-состояние сохранено, cron повторит проверку: {error}"
-            ),
+            Err(error) => {
+                warn!("Не удалось записать manifest или синхронизировать кэш DC: {error}")
+            }
         }
     }
+    let mut earliest_attempt = tokio::time::Instant::now();
+    let mut periodic_retry = earliest_attempt;
     loop {
-        if store.refresh_due(unix_time(), interval) {
-            match fetch_config(&runtime).await {
-                Ok(snapshot) => match store.install(snapshot, unix_time()) {
-                    Ok(installed) => {
-                        runtime
-                            .stats()
-                            .set_dc_map(installed.config_date as u64, installed.fetched_at);
-                        info!(
-                            "Официальная карта Telegram DC обновлена: {} адресов, конфигурация от {}, кэш проверен и сохранён атомарно",
-                            installed.endpoints.len(),
-                            installed.config_date
-                        );
-                        if !transparent_ports.is_empty() {
-                            let sync_path =
-                                std::env::var_os("Z2K_TG_DC_MAP_SYNC").map(PathBuf::from);
-                            match write_manifest_and_sync(
-                                &endpoint_pairs_path,
-                                &installed,
-                                &transparent_ports,
-                                sync_path.clone(),
-                            )
-                            .await
-                            {
-                                Ok(count) if sync_path.is_some() => {
-                                    info!(
-                                        "Для OpenWrt синхронизированы проверенные пары Telegram IP+порт: {count}"
-                                    );
-                                }
-                                Ok(count) => {
-                                    info!(
-                                        "Manifest проверенных пар Telegram IP+порт сохранён: {count}; event adapter не задан, cron остаётся резервным механизмом"
-                                    );
-                                }
-                                Err(error) => warn!(
-                                    "Обновлена карта DC, но nft-синхронизация не подтверждена; прежнее kernel-состояние сохранено, cron повторит проверку, listener продолжает работу: {error}"
-                                ),
+        let periodic = tokio::time::Instant::now() + store.next_refresh_in(unix_time(), interval);
+        tokio::select! {
+            _ = tokio::time::sleep_until(periodic.max(periodic_retry)) => {},
+            _ = store.wait_for_refresh_request() => {},
+        }
+        tokio::time::sleep_until(earliest_attempt).await;
+
+        let refreshed = match fetch_config(&runtime).await {
+            Ok(snapshot) => match store.install(snapshot, unix_time()) {
+                Ok(installed) => {
+                    runtime
+                        .stats()
+                        .set_dc_map(installed.config_date as u64, installed.fetched_at);
+                    info!(
+                        "Официальная карта Telegram DC обновлена: {} адресов, конфигурация от {}, кэш проверен и сохранён атомарно",
+                        installed.endpoints.len(),
+                        installed.config_date
+                    );
+                    if !transparent_ports.is_empty() {
+                        let sync_path = std::env::var_os("Z2K_TG_DC_MAP_SYNC").map(PathBuf::from);
+                        match write_manifest_and_sync(
+                            &endpoint_pairs_path,
+                            &installed,
+                            &transparent_ports,
+                            sync_path.clone(),
+                        )
+                        .await
+                        {
+                            Ok(count) if sync_path.is_some() => {
+                                info!(
+                                    "Платформенным адаптером синхронизированы проверенные пары Telegram IP+порт: {count}"
+                                );
                             }
+                            Ok(count) => {
+                                info!(
+                                    "Манифест проверенных пар Telegram IP+порт сохранён: {count}; адаптер событий не задан"
+                                );
+                            }
+                            Err(error) => warn!(
+                                "Обновлена карта DC, но платформенная синхронизация не подтверждена; listener продолжает работу: {error}"
+                            ),
                         }
                     }
-                    Err(error) => {
-                        warn!("Не удалось сохранить официальную карту Telegram DC: {error}");
-                        tokio::time::sleep(Duration::from_secs(MIN_REFRESH_SECS)).await;
-                        continue;
-                    }
-                },
-                Err(error) => {
-                    warn!(
-                        "Не удалось обновить карту Telegram DC; используются кэш и встроенная резервная карта: {error}"
-                    );
-                    tokio::time::sleep(Duration::from_secs(MIN_REFRESH_SECS)).await;
-                    continue;
+                    true
                 }
+                Err(error) => {
+                    warn!("Не удалось сохранить официальную карту Telegram DC: {error}");
+                    false
+                }
+            },
+            Err(error) => {
+                warn!(
+                    "Не удалось обновить карту Telegram DC; используются кэш и встроенная резервная карта: {error}"
+                );
+                false
             }
-        }
-        tokio::time::sleep(Duration::from_secs(interval)).await;
+        };
+        let now = tokio::time::Instant::now();
+        // Повторные сигналы из проблемных соединений не учащают опрос карты.
+        earliest_attempt = now + ON_DEMAND_REFRESH_COOLDOWN;
+        periodic_retry = if refreshed && !store.next_refresh_in(unix_time(), interval).is_zero() {
+            now
+        } else {
+            now + Duration::from_secs(MIN_REFRESH_SECS)
+        };
     }
+}
+
+/// Каждые пять минут сверять карту DC с правилами платформы и повторять сбой.
+pub async fn periodic_platform_sync_loop(
+    store: Arc<crate::dc_map::DcMapStore>,
+    endpoint_pairs_path: PathBuf,
+    transparent_ports: Vec<u16>,
+    sync_path: PathBuf,
+) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(PLATFORM_SYNC_RETRY_SECS)).await;
+        if let Err(error) =
+            platform_sync_tick(&store, &endpoint_pairs_path, &transparent_ports, &sync_path).await
+        {
+            warn!("Не удалось повторно сверить пары Telegram DC: {error}");
+        }
+    }
+}
+
+async fn platform_sync_tick(
+    store: &crate::dc_map::DcMapStore,
+    endpoint_pairs_path: &Path,
+    transparent_ports: &[u16],
+    sync_path: &Path,
+) -> Result<usize, String> {
+    if transparent_ports.is_empty() {
+        return Ok(0);
+    }
+    let Some(snapshot) = store.current() else {
+        return Ok(0);
+    };
+    write_manifest_and_sync(
+        endpoint_pairs_path,
+        &snapshot,
+        transparent_ports,
+        Some(sync_path.to_path_buf()),
+    )
+    .await
 }
 
 async fn write_manifest_and_sync(
@@ -643,18 +959,17 @@ async fn write_manifest_and_sync(
     transparent_ports: &[u16],
     sync_path: Option<PathBuf>,
 ) -> Result<usize, String> {
+    let _guard = PLATFORM_SYNC_LOCK.lock().await;
     let count = write_endpoint_manifest(endpoint_pairs_path, snapshot, transparent_ports)
-        .map_err(|error| format!("manifest: {error}"))?;
-    sync_openwrt_adapter(sync_path)
+        .map_err(|error| format!("манифест: {error}"))?;
+    sync_platform_adapter(sync_path)
         .await
-        .map_err(|error| format!("OpenWrt nft sync: {error}"))?;
+        .map_err(|error| format!("синхронизация платформенного адаптера: {error}"))?;
     Ok(count)
 }
 
-/// Применить записанный endpoint-manifest через штатный OpenWrt adapter.
-/// При отказе nft транзакция сохраняет прежнее kernel-состояние; cron остаётся
-/// резервным механизмом повторной проверки.
-async fn sync_openwrt_adapter(path: Option<PathBuf>) -> Result<(), String> {
+/// Передать обновлённый endpoint-manifest платформенному адаптеру.
+async fn sync_platform_adapter(path: Option<PathBuf>) -> Result<(), String> {
     let Some(path) = path else {
         return Ok(());
     };
@@ -662,17 +977,17 @@ async fn sync_openwrt_adapter(path: Option<PathBuf>) -> Result<(), String> {
         .arg("sync-dc-map")
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| format!("запуск OpenWrt adapter: {error}"))?;
-    match tokio::time::timeout(OPENWRT_SYNC_TIMEOUT, child.wait()).await {
+        .map_err(|error| format!("запуск платформенного адаптера: {error}"))?;
+    match tokio::time::timeout(PLATFORM_SYNC_TIMEOUT, child.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => Err(format!("OpenWrt adapter вернул {status}")),
-        Ok(Err(error)) => Err(format!("ожидание OpenWrt adapter: {error}")),
+        Ok(Ok(status)) => Err(format!("платформенный адаптер вернул {status}")),
+        Ok(Err(error)) => Err(format!("ожидание платформенного адаптера: {error}")),
         Err(_) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
             Err(format!(
-                "OpenWrt adapter превысил тайм-аут {} секунд",
-                OPENWRT_SYNC_TIMEOUT.as_secs()
+                "платформенный адаптер превысил тайм-аут {} секунд",
+                PLATFORM_SYNC_TIMEOUT.as_secs()
             ))
         }
     }
@@ -688,20 +1003,26 @@ fn unix_time() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        TELEGRAM_CONFIG_API_ID, config_request, config_to_snapshot, exchange_encrypted,
-        parse_res_pq_response, probe_res_pq, sync_openwrt_adapter, worker_domains_for_discovery,
-        write_manifest_and_sync,
+        TELEGRAM_CONFIG_API_ID, config_bytes_to_snapshot, config_request, config_to_snapshot,
+        exchange_encrypted, parse_res_pq_response, probe_res_pq, worker_domains_for_discovery,
     };
+    #[cfg(unix)]
+    use super::{sync_platform_adapter, write_manifest_and_sync};
     use crate::outbound::OutboundConnector;
     use crate::runtime::Runtime;
     use grammers_crypto::{DequeBuffer, ObfuscatedCipher};
     use grammers_mtproto::mtp::Encrypted;
     use grammers_mtproto::transport::{Intermediate, Obfuscated, Tagged, Transport};
     use grammers_tl_types::{self as tl, Serializable};
+    #[cfg(unix)]
     use std::fs;
+    #[cfg(unix)]
     use std::net::IpAddr;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::path::PathBuf;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -738,16 +1059,17 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn dc_manifest_is_written_before_event_hook_and_hook_errors_propagate() {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let directory = std::env::temp_dir().join(format!(
-            "tg-dc-sync-hook-{}-{}",
+            "r2o-tg-dc-sync-hook-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("tg-check.sh");
+        let path = directory.join("r2o-check.sh");
         let manifest = PathBuf::from(format!("{}.manifest", path.display()));
         fs::write(
             &path,
@@ -803,10 +1125,80 @@ mod tests {
             write_manifest_and_sync(&manifest, &snapshot, &[443], Some(path.clone()))
                 .await
                 .unwrap_err()
-                .contains("OpenWrt nft sync")
+                .contains("синхронизация платформенного адаптера")
         );
         assert!(fs::metadata(&manifest).is_ok());
-        assert!(sync_openwrt_adapter(None).await.is_ok());
+        assert!(sync_platform_adapter(None).await.is_ok());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn периодическая_сверка_повторяет_ошибочную_синхронизацию() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "r2o-tg-periodic-sync-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&directory).unwrap();
+
+        let now = super::unix_time();
+        let options = crate::config::default_dc_bootstrap_ips()
+            .into_iter()
+            .map(|(id, address)| {
+                tl::types::DcOption {
+                    ipv6: address.parse::<IpAddr>().unwrap().is_ipv6(),
+                    media_only: false,
+                    tcpo_only: false,
+                    cdn: false,
+                    r#static: true,
+                    this_port_only: false,
+                    id: id as i32,
+                    ip_address: address.to_string(),
+                    port: 443,
+                    secret: None,
+                }
+                .into()
+            })
+            .collect();
+        let mut config = test_config(options);
+        config.date = now as i32;
+        config.expires = (now + 86_400) as i32;
+        let snapshot = config_to_snapshot(config).unwrap();
+        let store = std::sync::Arc::new(crate::dc_map::DcMapStore::without_cache(
+            directory.join("карта.json"),
+        ));
+        store.install(snapshot, now).unwrap();
+
+        let adapter = directory.join("сверка.sh");
+        fs::write(
+            &adapter,
+            "#!/bin/sh\ncount=0\n[ ! -f \"$0.calls\" ] || count=$(wc -c < \"$0.calls\")\nprintf x >> \"$0.calls\"\n[ \"$count\" -ge 1 ]\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&adapter).unwrap().permissions();
+        permissions.set_mode(0o700);
+        fs::set_permissions(&adapter, permissions).unwrap();
+
+        let manifest = directory.join("пары.tsv");
+        assert_eq!(super::PLATFORM_SYNC_RETRY_SECS, 300);
+        assert!(
+            super::platform_sync_tick(&store, &manifest, &[443], &adapter)
+                .await
+                .is_err()
+        );
+        assert!(
+            super::platform_sync_tick(&store, &manifest, &[443], &adapter)
+                .await
+                .is_ok()
+        );
+        assert_eq!(
+            fs::read_to_string(format!("{}.calls", adapter.display())).unwrap(),
+            "xx",
+            "повторная сверка должна повторить вызов адаптера после ошибки"
+        );
+
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -844,7 +1236,9 @@ mod tests {
                 "клиент должен отправить Telegram req_pq_multi"
             );
 
-            let response_body = valid_res_pq_bytes();
+            let mut response_body = valid_res_pq_bytes();
+            // resPQ обязан вернуть nonce исходного req_pq_multi.
+            response_body[4..20].copy_from_slice(&request[24..40]);
             let mut response = Vec::with_capacity(response_body.len() + 20);
             response.extend_from_slice(&0_i64.to_le_bytes());
             response.extend_from_slice(&1_i64.to_le_bytes());
@@ -874,13 +1268,19 @@ mod tests {
             r#static: true,
             this_port_only: true,
             id: 2,
-            ip_address: "2001:db8::2".to_string(),
+            ip_address: "2001:67c:4e8:f002::a".to_string(),
             port: 5222,
             secret: Some(vec![0xaa, 0xbb]),
         };
-        let config = test_config(vec![option.into()]);
+        let mut options = primary_options();
+        options.push(option.into());
+        let config = test_config(options);
         let snapshot = config_to_snapshot(config).unwrap();
-        let endpoint = &snapshot.endpoints[0];
+        let endpoint = snapshot
+            .endpoints
+            .iter()
+            .find(|endpoint| endpoint.id == 2 && endpoint.media_only)
+            .expect("медиа-опция DC2");
         assert_eq!(endpoint.id, 2);
         assert!(endpoint.ipv6);
         assert!(endpoint.media_only);
@@ -890,6 +1290,64 @@ mod tests {
         assert!(endpoint.this_port_only);
         assert_eq!(endpoint.port, 5222);
         assert_eq!(endpoint.secret.as_deref(), Some("aabb"));
+    }
+
+    fn tl_bytes_field(value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        if value.len() < 254 {
+            out.push(value.len() as u8);
+        } else {
+            out.push(254);
+            out.push(value.len() as u8);
+            out.push((value.len() >> 8) as u8);
+            out.push((value.len() >> 16) as u8);
+        }
+        out.extend_from_slice(value);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        out
+    }
+
+    fn gzip_packed(payload: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        std::io::Write::write_all(&mut encoder, payload).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut out = 0x3072_cfa1_u32.to_le_bytes().to_vec();
+        out.extend_from_slice(&tl_bytes_field(&compressed));
+        out
+    }
+
+    #[test]
+    fn config_bytes_accepts_full_tl_and_gzip_and_rejects_unknown_flags() {
+        let config = test_config(primary_options());
+        let bytes = tl::enums::Config::Config(config).to_bytes();
+        let now = super::unix_time();
+        let snapshot = config_bytes_to_snapshot(&bytes, now).unwrap();
+        assert_eq!(snapshot.endpoints.len(), 5);
+        assert_eq!(snapshot.this_dc, 2);
+
+        let gzipped = gzip_packed(&bytes);
+        let snapshot = config_bytes_to_snapshot(&gzipped, now).unwrap();
+        assert_eq!(snapshot.endpoints.len(), 5);
+
+        let nested = gzip_packed(&gzipped);
+        assert_eq!(
+            config_bytes_to_snapshot(&nested, now)
+                .unwrap()
+                .endpoints
+                .len(),
+            5
+        );
+
+        let mut unknown = bytes.clone();
+        let flags = u32::from_le_bytes(unknown[4..8].try_into().unwrap());
+        unknown[4..8].copy_from_slice(&(flags | (1 << 5)).to_le_bytes());
+        assert!(config_bytes_to_snapshot(&unknown, now).is_err());
+
+        let mut trailing = bytes;
+        trailing.extend_from_slice(&[0, 0, 0, 0]);
+        assert!(config_bytes_to_snapshot(&trailing, now).is_err());
     }
 
     #[test]
@@ -963,15 +1421,44 @@ mod tests {
         );
     }
 
+    /// Основные IPv4-адреса DC1–5, нужные `validate_snapshot`.
+    fn primary_options() -> Vec<tl::enums::DcOption> {
+        [
+            (1, "149.154.175.50"),
+            (2, "149.154.167.51"),
+            (3, "149.154.175.100"),
+            (4, "149.154.167.91"),
+            (5, "149.154.171.5"),
+        ]
+        .into_iter()
+        .map(|(id, address)| {
+            tl::types::DcOption {
+                ipv6: false,
+                media_only: false,
+                tcpo_only: false,
+                cdn: false,
+                r#static: true,
+                this_port_only: false,
+                id,
+                ip_address: address.to_string(),
+                port: 443,
+                secret: None,
+            }
+            .into()
+        })
+        .collect()
+    }
+
     fn test_config(dc_options: Vec<tl::enums::DcOption>) -> tl::types::Config {
+        let now = super::unix_time();
         tl::types::Config {
             default_p2p_contacts: false,
             preload_featured_stickers: false,
             revoke_pm_inbox: false,
             blocked_mode: false,
             force_try_ipv6: false,
-            date: 1_797_000_000,
-            expires: 1_797_086_400,
+            date: now as i32,
+            expires: (now + 86_400) as i32,
             test_mode: false,
             this_dc: 2,
             dc_options,

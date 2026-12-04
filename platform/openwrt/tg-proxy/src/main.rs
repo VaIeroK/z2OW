@@ -39,6 +39,27 @@ async fn main() {
     }
 
     if config.check {
+        if config.check_live {
+            let result = z2ow_tg_transparent::stats::read_live_check(
+                &config.stats_socket_path,
+                config.check_extended,
+            )
+            .await;
+            match result {
+                Ok(Some(report)) => {
+                    println!("{report}");
+                    if report["state"] != "healthy" {
+                        std::process::exit(2);
+                    }
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("ошибка диагностики работающего прокси Telegram: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         match z2ow_tg_transparent::diagnostics::run(&config).await {
             Ok(report) => {
                 println!(

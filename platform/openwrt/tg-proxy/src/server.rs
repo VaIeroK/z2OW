@@ -1,4 +1,4 @@
-//! Прозрачный TCP listener и ограниченный accept loop для OpenWrt.
+//! Прозрачный TCP listener и ограниченный accept loop для Linux-маршрутизатора.
 
 use std::future::Future;
 use std::io;
@@ -13,7 +13,6 @@ use tokio::task::{JoinError, JoinSet};
 use tracing::{error, info, warn};
 
 use crate::config::Config;
-use crate::limits::{auto_max_connections, soft_nofile_limit};
 use crate::runtime::Runtime;
 use crate::transparent_proxy;
 
@@ -101,12 +100,19 @@ async fn rebind_listener(
             Err(error) => return Err(error),
         }
     }
-    Err(last_error.unwrap_or_else(|| io::Error::other("listener rebind исчерпал попытки")))
+    Err(last_error
+        .unwrap_or_else(|| io::Error::other("исчерпаны попытки повторного bind listener")))
 }
 
 #[derive(Debug)]
 pub enum RunError {
     InvalidListenAddress(String),
+    CaBundle(String),
+    ResourceLimits {
+        fd_limit: usize,
+        memory_budget_bytes: usize,
+        configured_max: usize,
+    },
     Bind {
         addr: SocketAddr,
         source: std::io::Error,
@@ -123,6 +129,17 @@ impl std::fmt::Display for RunError {
             Self::InvalidListenAddress(address) => {
                 write!(f, "неверный адрес прослушивания: {address}")
             }
+            Self::CaBundle(error) => {
+                write!(f, "не удалось загрузить доверенные сертификаты: {error}")
+            }
+            Self::ResourceLimits {
+                fd_limit,
+                memory_budget_bytes,
+                configured_max,
+            } => write!(
+                f,
+                "безопасный предел соединений равен нулю (fd={fd_limit}, память={memory_budget_bytes} байт, configured={configured_max})"
+            ),
             Self::Bind { addr, source } => {
                 write!(f, "не удалось начать прослушивание {addr}: {source}")
             }
@@ -164,6 +181,10 @@ pub async fn run_with_listen(
     on_listen: impl FnOnce(ListenInfo) + Send,
 ) -> Result<(), RunError> {
     install_crypto_provider();
+    // C main.c завершает запуск, если заданный CA bundle не загружается.
+    if let Some(path) = config.ca_bundle.as_deref() {
+        crate::cf_proxy_doh::validate_doh_ca_bundle(path).map_err(RunError::CaBundle)?;
+    }
 
     let outbound = config.outbound_connector();
     let runtime = Arc::new(
@@ -178,10 +199,21 @@ pub async fn run_with_listen(
             )
             .with_cf_ips(config.cf_ips.clone())
             .with_cf_worker_domains(config.cf_worker_domains.clone())
-            .with_cf_fail_cooldown(Duration::from_secs(config.cf_fail_cooldown)),
+            .with_cf_transport(config.cf_transport)
+            .with_cf_fail_cooldown(Duration::from_secs(config.cf_fail_cooldown))
+            .with_ca_bundle(config.ca_bundle.clone()),
     );
 
     tokio::pin!(shutdown);
+    #[cfg(target_os = "linux")]
+    let network_events =
+        match crate::outbound::NetworkEvents::subscribe(runtime.outbound().network()) {
+            Ok(events) => Some(events),
+            Err(error) => {
+                tracing::debug!("Telegram: подписка на изменения сети недоступна: {error}");
+                None
+            }
+        };
     let cf_snapshot = runtime.cf_domains();
     info!(
         "Пул CF-прокси готов: {} доменов, поколение {}, время последнего обновления {}",
@@ -209,14 +241,44 @@ pub async fn run_with_listen(
     let bound_addr = listener.local_addr().unwrap_or(addr);
     runtime.stats().set_listener_ready(true);
 
-    let fd_limit = soft_nofile_limit();
-    let safe_max_connections = auto_max_connections(fd_limit, config.ws_hedge_limit);
-    let max_connections = config.max_connections.unwrap_or(safe_max_connections);
+    let fd_limit = crate::limits::soft_nofile_limit();
+    let memory_budget_bytes = crate::limits::proxy_memory_budget();
+    let connection_reserve = crate::limits::connection_reserve_bytes();
+    // D2O всегда включает direct WSS и потому добавляет RX-буфер к резерву.
+    let bytes_per_connection = connection_reserve.saturating_add(crate::limits::WS_RX_INITIAL);
+    let configured_max = config
+        .max_connections
+        .unwrap_or(crate::limits::D2O_CONFIGURED_MAX_CONNECTIONS);
+    let max_connections = crate::limits::auto_max_connections(
+        fd_limit,
+        memory_budget_bytes,
+        bytes_per_connection,
+        config.ws_hedge_limit,
+        configured_max,
+    );
+    if max_connections == 0 {
+        return Err(RunError::ResourceLimits {
+            fd_limit,
+            memory_budget_bytes,
+            configured_max,
+        });
+    }
+    let budget_bytes =
+        memory_budget_bytes.saturating_sub(max_connections.saturating_mul(connection_reserve));
+    runtime
+        .stats()
+        .set_memory_budget(Arc::new(crate::memory_budget::MemoryBudget::new(
+            budget_bytes,
+        )));
     runtime.stats().set_max_connections(max_connections);
-    if max_connections > safe_max_connections {
+    if config
+        .max_connections
+        .is_some_and(|configured| configured > max_connections)
+    {
         warn!(
-            "max-connections={} выше безопасного лимита {} для {} дескрипторов",
-            max_connections, safe_max_connections, fd_limit
+            "max-connections={} уменьшен до {} по бюджету памяти и дескрипторов",
+            config.max_connections.unwrap_or(0),
+            max_connections
         );
     }
 
@@ -227,11 +289,41 @@ pub async fn run_with_listen(
 
     let config = Arc::new(config);
     let mut background_tasks = JoinSet::new();
+    #[cfg(target_os = "linux")]
+    if let Some(events) = network_events {
+        let runtime = Arc::clone(&runtime);
+        background_tasks.spawn(async move {
+            loop {
+                match events.changed(runtime.outbound().network()).await {
+                    Ok(()) => {
+                        crate::routing::network_changed();
+                        runtime.dc_map().request_refresh();
+                    }
+                    Err(error) => {
+                        warn!("Telegram: потеряна подписка на изменения сети: {error}");
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
     {
         let stats = Arc::clone(runtime.stats());
+        let runtime = Arc::clone(&runtime);
         let path = config.stats_socket_path.clone();
+        let direct_wss = config.direct_wss;
+        let progress_path = config.check_progress_path.clone();
         background_tasks.spawn(async move {
-            if let Err(error) = crate::stats::serve_unix(path, stats).await {
+            if let Err(error) = crate::stats::serve_with_runtime(
+                path,
+                stats,
+                Some(runtime),
+                direct_wss,
+                progress_path,
+            )
+            .await
+            {
                 warn!("Локальный сокет статистики TG не запущен: {error}");
             }
         });
@@ -245,6 +337,17 @@ pub async fn run_with_listen(
         config.dc_map_endpoints_path.clone(),
         config.transparent_ports.clone(),
     ));
+    if !config.transparent_ports.is_empty()
+        && let Some(sync_path) =
+            std::env::var_os("Z2K_TG_DC_MAP_SYNC").map(std::path::PathBuf::from)
+    {
+        background_tasks.spawn(crate::dc_discovery::periodic_platform_sync_loop(
+            Arc::clone(runtime.dc_map()),
+            config.dc_map_endpoints_path.clone(),
+            config.transparent_ports.clone(),
+            sync_path,
+        ));
+    }
 
     let semaphore = Arc::new(Semaphore::new(max_connections));
     let mut clients = JoinSet::new();
@@ -413,7 +516,7 @@ mod transparent_listener_tests {
     #[tokio::test]
     async fn server_implicitly_starts_in_transparent_mode_and_stops() {
         let state_dir =
-            std::env::temp_dir().join(format!("z2ow-server-cf-domains-{}", std::process::id()));
+            std::env::temp_dir().join(format!("r2o-server-cf-domains-{}", std::process::id()));
         let cache_path = state_dir.join("telegram-cf-domains.json");
         let dc_map_path = state_dir.join("telegram-dc-map.json");
         let config = Config::try_from_cli_line(&format!(

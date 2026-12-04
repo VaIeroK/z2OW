@@ -1,38 +1,96 @@
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::ffi::CString;
 use std::future::Future;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::ptr;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use futures_util::stream::{FuturesUnordered, StreamExt};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::default_domains::http::https_get_to_ip;
+use crate::default_domains::http::{
+    build_doh_tls_config, https_post_h2_with_tls_config, https_post_with_tls_config_timeout,
+};
 use crate::default_domains::valid_domain;
 use crate::outbound::OutboundConnector;
 
-const DOH_TIMEOUT: Duration = Duration::from_secs(2);
+/// C `TG_ROUTE_DOH_TIMEOUT_MS`: deadline одного DoH-запроса.
+const DOH_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+/// Верхняя граница всего DoH-этапа: 4 endpoint × (A + AAAA) × 2 c.
+const DOH_TOTAL_TIMEOUT: Duration = Duration::from_secs(16);
 const CF_DNS_TIMEOUT: Duration = Duration::from_millis(500);
 const CF_DNS_CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_CF_DNS_CACHE_ENTRIES: usize = 256;
 type CachedCfIpLists = HashMap<String, (Vec<IpAddr>, Instant)>;
 type CfDomainLocks = HashMap<String, Arc<AsyncMutex<()>>>;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SystemDnsLookup {
+    Addresses(Vec<IpAddr>),
+    Negative,
+    Failed,
+}
+
+/// Один DoH endpoint D2O `route_dns.c` (порядок и транспорт важны).
 struct DohEndpoint {
     host: &'static str,
     ip: &'static str,
+    http2: bool,
 }
 
 const DOH_ENDPOINTS: &[DohEndpoint] = &[
     DohEndpoint {
+        host: "d.webshiftvpn.ru",
+        ip: "31.31.207.68",
+        http2: true,
+    },
+    DohEndpoint {
         host: "cloudflare-dns.com",
         ip: "1.1.1.1",
+        http2: false,
     },
     DohEndpoint {
         host: "dns.google",
         ip: "8.8.8.8",
+        http2: false,
+    },
+    DohEndpoint {
+        host: "dns.sb",
+        ip: "185.222.222.222",
+        http2: true,
     },
 ];
+
+/// TLS-профили DoH: отдельный для h1 (без ALPN) и h2 (ALPN h2), как C.
+pub(crate) struct DohTls {
+    pub(crate) h1: Arc<rustls::ClientConfig>,
+    pub(crate) h2: Arc<rustls::ClientConfig>,
+}
+
+type DohTlsCache = HashMap<Option<PathBuf>, Result<Arc<DohTls>, String>>;
+static DOH_TLS_CACHE: LazyLock<Mutex<DohTlsCache>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn doh_tls(ca_bundle: Option<&Path>) -> Result<Arc<DohTls>, String> {
+    let key = ca_bundle.map(Path::to_path_buf);
+    let mut cache = DOH_TLS_CACHE.lock().expect("кэш TLS DoH повреждён");
+    if let Some(cached) = cache.get(&key) {
+        return cached.clone();
+    }
+    if cache.len() >= 8 {
+        cache.clear();
+    }
+    let built = (|| {
+        Ok::<_, String>(Arc::new(DohTls {
+            h1: build_doh_tls_config(key.as_deref(), false)?,
+            h2: build_doh_tls_config(key.as_deref(), true)?,
+        }))
+    })();
+    cache.insert(key, built.clone());
+    built
+}
 
 static CF_IP_LIST_CACHE: LazyLock<Mutex<CachedCfIpLists>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -42,7 +100,7 @@ static CF_IP_LOCKS: LazyLock<Mutex<CfDomainLocks>> = LazyLock::new(|| Mutex::new
 fn clear_cf_ip(domain: &str) {
     CF_IP_LIST_CACHE
         .lock()
-        .expect("CF DNS list cache lock poisoned")
+        .expect("повреждена блокировка кэша списка DNS Cloudflare")
         .remove(domain);
 }
 
@@ -51,24 +109,26 @@ fn clear_cf_ip(domain: &str) {
 pub(crate) async fn resolve_cf_ips(
     domain: &str,
     outbound: &OutboundConnector,
+    ca_bundle: Option<&Path>,
 ) -> Result<Vec<IpAddr>, String> {
     let system_domain = domain.to_string();
     let doh_domain = domain.to_string();
-    resolve_cf_ips_with(
+    // Как C: при недоступном CA/TLS DoH просто не используется, а системный
+    // DNS остаётся рабочим путём.
+    let tls = doh_tls(ca_bundle).ok();
+    resolve_cf_ips_with_status(
         domain,
+        move || async move { system_dns_lookup(system_domain).await },
         move || async move {
-            let addresses = tokio::net::lookup_host((system_domain.as_str(), 443))
-                .await
-                .ok()?;
-            let values = addresses.map(|address| address.ip()).collect::<Vec<_>>();
-            (!values.is_empty()).then_some(values)
+            let tls = tls?;
+            resolve_doh_ips(&doh_domain, outbound, &tls).await
         },
-        || async move { resolve_doh_ips(&doh_domain, outbound).await },
     )
     .await
     .ok_or_else(|| format!("не удалось разрешить CF-хост {domain} через системный DNS и DoH"))
 }
 
+#[cfg(test)]
 async fn resolve_cf_ips_with<S, SFut, D, DFut>(
     domain: &str,
     system_lookup: S,
@@ -80,16 +140,41 @@ where
     D: FnOnce() -> DFut,
     DFut: Future<Output = Option<Vec<IpAddr>>>,
 {
-    resolve_cf_ips_with_timeouts(
+    resolve_cf_ips_with_status(
         domain,
-        system_lookup,
+        move || async move {
+            system_lookup()
+                .await
+                .map(SystemDnsLookup::Addresses)
+                .unwrap_or(SystemDnsLookup::Failed)
+        },
         doh_lookup,
-        CF_DNS_TIMEOUT,
-        DOH_TIMEOUT,
     )
     .await
 }
 
+async fn resolve_cf_ips_with_status<S, SFut, D, DFut>(
+    domain: &str,
+    system_lookup: S,
+    doh_lookup: D,
+) -> Option<Vec<IpAddr>>
+where
+    S: FnOnce() -> SFut,
+    SFut: Future<Output = SystemDnsLookup>,
+    D: FnOnce() -> DFut,
+    DFut: Future<Output = Option<Vec<IpAddr>>>,
+{
+    resolve_cf_ips_with_status_and_timeouts(
+        domain,
+        system_lookup,
+        doh_lookup,
+        CF_DNS_TIMEOUT,
+        DOH_TOTAL_TIMEOUT,
+    )
+    .await
+}
+
+#[cfg(test)]
 async fn resolve_cf_ips_with_timeouts<S, SFut, D, DFut>(
     domain: &str,
     system_lookup: S,
@@ -100,6 +185,34 @@ async fn resolve_cf_ips_with_timeouts<S, SFut, D, DFut>(
 where
     S: FnOnce() -> SFut,
     SFut: Future<Output = Option<Vec<IpAddr>>>,
+    D: FnOnce() -> DFut,
+    DFut: Future<Output = Option<Vec<IpAddr>>>,
+{
+    resolve_cf_ips_with_status_and_timeouts(
+        domain,
+        move || async move {
+            system_lookup()
+                .await
+                .map(SystemDnsLookup::Addresses)
+                .unwrap_or(SystemDnsLookup::Failed)
+        },
+        doh_lookup,
+        system_timeout,
+        doh_timeout,
+    )
+    .await
+}
+
+async fn resolve_cf_ips_with_status_and_timeouts<S, SFut, D, DFut>(
+    domain: &str,
+    system_lookup: S,
+    doh_lookup: D,
+    system_timeout: Duration,
+    doh_timeout: Duration,
+) -> Option<Vec<IpAddr>>
+where
+    S: FnOnce() -> SFut,
+    SFut: Future<Output = SystemDnsLookup>,
     D: FnOnce() -> DFut,
     DFut: Future<Output = Option<Vec<IpAddr>>>,
 {
@@ -115,11 +228,11 @@ where
         return Some(ips);
     }
 
-    let mut ips = tokio::time::timeout(system_timeout, system_lookup())
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let mut ips = match tokio::time::timeout(system_timeout, system_lookup()).await {
+        Ok(SystemDnsLookup::Addresses(addresses)) => addresses,
+        Ok(SystemDnsLookup::Negative) => return None,
+        Ok(SystemDnsLookup::Failed) | Err(_) => Vec::new(),
+    };
     ips.retain(is_usable_edge_ip);
     if ips.is_empty() {
         ips = tokio::time::timeout(doh_timeout, doh_lookup())
@@ -142,8 +255,87 @@ where
     Some(ips)
 }
 
+#[cfg(target_os = "linux")]
+async fn system_dns_lookup(domain: String) -> SystemDnsLookup {
+    tokio::task::spawn_blocking(move || system_dns_lookup_blocking(&domain))
+        .await
+        .unwrap_or(SystemDnsLookup::Failed)
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn system_dns_lookup(domain: String) -> SystemDnsLookup {
+    match tokio::net::lookup_host((domain.as_str(), 443)).await {
+        Ok(addresses) => {
+            SystemDnsLookup::Addresses(addresses.map(|address| address.ip()).collect())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => SystemDnsLookup::Negative,
+        Err(_) => SystemDnsLookup::Failed,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn system_dns_lookup_blocking(domain: &str) -> SystemDnsLookup {
+    let Ok(domain) = CString::new(domain) else {
+        return SystemDnsLookup::Failed;
+    };
+    let service = c"443";
+    // SAFETY: нули допустимы для addrinfo, параметры запроса заполняются ниже.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    hints.ai_protocol = libc::IPPROTO_TCP;
+    let mut results = ptr::null_mut();
+    // SAFETY: обе C-строки завершаются нулём, hints и results действительны на время вызова.
+    let status =
+        unsafe { libc::getaddrinfo(domain.as_ptr(), service.as_ptr(), &hints, &mut results) };
+    if status != 0 {
+        return system_dns_error_result(status);
+    }
+
+    let mut addresses = Vec::new();
+    let mut current = results;
+    while !current.is_null() {
+        // SAFETY: элементы списка предоставлены getaddrinfo и ещё не освобождены.
+        let item = unsafe { &*current };
+        if !item.ai_addr.is_null() {
+            if item.ai_family == libc::AF_INET
+                && item.ai_addrlen >= std::mem::size_of::<libc::sockaddr_in>() as _
+            {
+                // SAFETY: указатель, семейство и размер проверены перед приведением.
+                let address = unsafe { &*(item.ai_addr.cast::<libc::sockaddr_in>()) };
+                addresses.push(IpAddr::V4(Ipv4Addr::from(
+                    address.sin_addr.s_addr.to_ne_bytes(),
+                )));
+            } else if item.ai_family == libc::AF_INET6
+                && item.ai_addrlen >= std::mem::size_of::<libc::sockaddr_in6>() as _
+            {
+                // SAFETY: указатель, семейство и размер проверены перед приведением.
+                let address = unsafe { &*(item.ai_addr.cast::<libc::sockaddr_in6>()) };
+                addresses.push(IpAddr::V6(std::net::Ipv6Addr::from(
+                    address.sin6_addr.s6_addr,
+                )));
+            }
+        }
+        current = item.ai_next;
+    }
+    // SAFETY: освобождается исходный список, адреса уже скопированы.
+    unsafe { libc::freeaddrinfo(results) };
+    SystemDnsLookup::Addresses(addresses)
+}
+
+#[cfg(target_os = "linux")]
+fn system_dns_error_result(status: libc::c_int) -> SystemDnsLookup {
+    if status == libc::EAI_NONAME || status == libc::EAI_NODATA {
+        SystemDnsLookup::Negative
+    } else {
+        SystemDnsLookup::Failed
+    }
+}
+
 fn domain_resolution_lock(domain: &str) -> Arc<AsyncMutex<()>> {
-    let mut locks = CF_IP_LOCKS.lock().expect("CF DNS lock map poisoned");
+    let mut locks = CF_IP_LOCKS
+        .lock()
+        .expect("повреждена блокировка списка DNS Cloudflare");
     retain_active_domain_locks(&mut locks);
     if let Some(lock) = locks.get(domain) {
         return Arc::clone(lock);
@@ -162,7 +354,7 @@ fn retain_active_domain_locks(locks: &mut CfDomainLocks) {
 fn cached_cf_ips(domain: &str) -> Option<Vec<IpAddr>> {
     let mut cache = CF_IP_LIST_CACHE
         .lock()
-        .expect("CF DNS list cache lock poisoned");
+        .expect("повреждена блокировка кэша списка DNS Cloudflare");
     cache.retain(|_, (_, expires_at)| Instant::now() < *expires_at);
     cache.get(domain).map(|(ips, _)| ips.clone())
 }
@@ -170,7 +362,7 @@ fn cached_cf_ips(domain: &str) -> Option<Vec<IpAddr>> {
 fn cache_cf_ips(domain: &str, ips: Vec<IpAddr>, ttl: Duration) {
     let mut cache = CF_IP_LIST_CACHE
         .lock()
-        .expect("CF DNS list cache lock poisoned");
+        .expect("повреждена блокировка кэша списка DNS Cloudflare");
     cache.retain(|_, (_, expires_at)| Instant::now() < *expires_at);
     while cache.len() >= MAX_CF_DNS_CACHE_ENTRIES && !cache.contains_key(domain) {
         let Some(oldest) = cache
@@ -185,106 +377,140 @@ fn cache_cf_ips(domain: &str, ips: Vec<IpAddr>, ttl: Duration) {
     cache.insert(domain.to_string(), (ips, Instant::now() + ttl));
 }
 
-fn is_usable_edge_ip(ip: &IpAddr) -> bool {
+pub(crate) fn is_usable_edge_ip(ip: &IpAddr) -> bool {
     match ip {
-        IpAddr::V4(ip) => {
-            !ip.is_private()
-                && !ip.is_loopback()
-                && !ip.is_link_local()
-                && !ip.is_broadcast()
-                && !ip.is_unspecified()
-                && !ip.is_multicast()
-                && !((ip.octets()[0] == 100) && (64..=127).contains(&ip.octets()[1]))
-        }
+        IpAddr::V4(ip) => ipv4_public(ip),
         IpAddr::V6(ip) => {
-            !ip.is_loopback()
-                && !ip.is_unspecified()
-                && !ip.is_multicast()
-                && !ip.is_unicast_link_local()
-                && !((ip.segments()[0] & 0xfe00) == 0xfc00)
-        }
-    }
-}
-
-fn doh_answers(body: &[u8]) -> Vec<IpAddr> {
-    let Ok(response) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return Vec::new();
-    };
-    if response.get("Status").and_then(serde_json::Value::as_u64) != Some(0) {
-        return Vec::new();
-    }
-    let Some(answers) = response.get("Answer").and_then(serde_json::Value::as_array) else {
-        return Vec::new();
-    };
-    let mut result = Vec::new();
-    for answer in answers {
-        let record_type = answer.get("type").and_then(serde_json::Value::as_u64);
-        let address = answer
-            .get("data")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|value| value.parse::<IpAddr>().ok());
-        match (record_type, address) {
-            (Some(1), Some(ip @ IpAddr::V4(_))) | (Some(28), Some(ip @ IpAddr::V6(_))) => {
-                if is_usable_edge_ip(&ip) && !result.contains(&ip) {
-                    result.push(ip);
-                }
+            if let Some(mapped) = ip.to_ipv4_mapped() {
+                return ipv4_public(&mapped);
             }
-            _ => continue,
+            let octets = ip.octets();
+            (octets[0] & 0xe0) == 0x20
+                && !(octets[0] == 0x20 && octets[1] == 0x01 && octets[2] <= 0x01)
+                && !(octets[0] == 0x20 && octets[1] == 0x02)
+                && !(octets[0] == 0x20
+                    && octets[1] == 0x01
+                    && octets[2] == 0x0d
+                    && octets[3] == 0xb8)
         }
     }
-    result
 }
 
+fn ipv4_public(ip: &Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    a != 0
+        && a != 10
+        && a != 127
+        && a < 224
+        && !(a == 100 && (b & 0xc0) == 0x40)
+        && !(a == 169 && b == 254)
+        && !(a == 172 && (16..=31).contains(&b))
+        && !(a == 192 && b == 168)
+        && !(a == 192 && b == 0 && c == 0)
+        && !(a == 192 && b == 0 && c == 2)
+        && !(a == 192 && b == 88 && c == 99)
+        && !(a == 198 && (b == 18 || b == 19))
+        && !(a == 198 && b == 51 && c == 100)
+        && !(a == 203 && b == 0 && c == 113)
+}
+
+/// C `doh_query_endpoint`: POST DNS-wire на IP endpoint с SNI/Host хоста.
 async fn query_endpoint(
-    endpoint: &'static DohEndpoint,
+    tls: &DohTls,
+    endpoint: &DohEndpoint,
     domain: &str,
-    record_type: &'static str,
+    qtype: u16,
     outbound: &OutboundConnector,
-) -> Option<Vec<IpAddr>> {
-    let path = format!("/dns-query?name={domain}&type={record_type}");
-    let body = tokio::time::timeout(
-        DOH_TIMEOUT,
-        https_get_to_ip(
+) -> Result<Vec<IpAddr>, String> {
+    let query_id = rand::random();
+    let query = crate::doh_wire::encode_question(domain, qtype, query_id)?;
+    let body = query_wire(tls, endpoint, &query, outbound).await?;
+    crate::doh_wire::parse_response(&body, query_id)
+}
+
+async fn query_wire(
+    tls: &DohTls,
+    endpoint: &DohEndpoint,
+    query: &[u8],
+    outbound: &OutboundConnector,
+) -> Result<Vec<u8>, String> {
+    if endpoint.http2 {
+        https_post_h2_with_tls_config(
             endpoint.ip,
             endpoint.host,
-            &path,
-            &[("Accept", "application/dns-json")],
+            "/dns-query",
+            &[],
+            "application/dns-message",
+            query,
             outbound,
-        ),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    Some(doh_answers(body.as_bytes()))
+            Arc::clone(&tls.h2),
+            DOH_REQUEST_TIMEOUT,
+        )
+        .await
+    } else {
+        https_post_with_tls_config_timeout(
+            endpoint.ip,
+            endpoint.host,
+            "/dns-query",
+            &[],
+            "application/dns-message",
+            query,
+            outbound,
+            Arc::clone(&tls.h1),
+            DOH_REQUEST_TIMEOUT,
+        )
+        .await
+    }
 }
 
-async fn resolve_doh_ips(domain: &str, outbound: &OutboundConnector) -> Option<Vec<IpAddr>> {
+/// Проверить CA bundle до старта, как C `tg_tls_client_context` в main.c:
+/// при явно заданном, но нечитаемом/пустом файле запуск прекращается.
+pub fn validate_doh_ca_bundle(path: &Path) -> Result<(), String> {
+    doh_tls(Some(path)).map(|_| ())
+}
+
+/// DoH-only разрешение (production `doh_lookup`) для диагностики и
+/// differential-проверок транспорта. Системный DNS не используется.
+pub async fn resolve_cf_ips_via_doh(
+    domain: &str,
+    outbound: &OutboundConnector,
+    ca_bundle: Option<&Path>,
+) -> Result<Vec<IpAddr>, String> {
+    let tls = doh_tls(ca_bundle)?;
+    resolve_doh_ips(domain, outbound, &tls)
+        .await
+        .ok_or_else(|| format!("DoH не вернул публичных адресов для {domain}"))
+}
+
+/// C `doh_lookup`: endpoint по порядку, внутри A затем AAAA, первый
+/// endpoint с публичными адресами выигрывает.
+pub(crate) async fn resolve_doh_ips(
+    domain: &str,
+    outbound: &OutboundConnector,
+    tls: &DohTls,
+) -> Option<Vec<IpAddr>> {
     let domain = domain.trim();
     if !valid_domain(domain) {
         return None;
     }
-    let mut queries = FuturesUnordered::new();
+    let mut addresses = Vec::new();
     for endpoint in DOH_ENDPOINTS {
-        queries.push(query_endpoint(endpoint, domain, "A", outbound));
-        queries.push(query_endpoint(endpoint, domain, "AAAA", outbound));
-    }
-    let ips = tokio::time::timeout(DOH_TIMEOUT, async {
-        let mut ips = Vec::new();
-        while let Some(answer) = queries.next().await {
-            if let Some(answer) = answer {
-                for ip in answer {
-                    if is_usable_edge_ip(&ip) && !ips.contains(&ip) {
-                        ips.push(ip);
-                    }
+        for qtype in [1u16, 28u16] {
+            let Ok(found) = query_endpoint(tls, endpoint, domain, qtype, outbound).await else {
+                continue;
+            };
+            for address in found {
+                if !addresses.contains(&address) && addresses.len() < crate::doh_wire::MAX_ADDRESSES
+                {
+                    addresses.push(address);
                 }
             }
         }
-        (!ips.is_empty()).then_some(ips)
-    })
-    .await
-    .ok()??;
-
-    Some(ips)
+        if !addresses.is_empty() {
+            return Some(addresses);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -297,21 +523,131 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        CfDomainLocks, cache_cf_ips, cached_cf_ips, clear_cf_ip, doh_answers, resolve_cf_ips_with,
+        CfDomainLocks, cache_cf_ips, cached_cf_ips, clear_cf_ip, resolve_cf_ips_with,
         resolve_cf_ips_with_timeouts, retain_active_domain_locks,
+    };
+    #[cfg(target_os = "linux")]
+    use super::{
+        SystemDnsLookup, is_usable_edge_ip, resolve_cf_ips_with_status, system_dns_error_result,
     };
 
     #[test]
-    fn doh_собирает_ipv4_и_ipv6_и_отвергает_ошибочный_status() {
-        let body = br#"{"Status":0,"Answer":[{"name":"edge.example","type":28,"TTL":120,"data":"2606:4700:4700::1111"},{"name":"edge.example","type":1,"TTL":120,"data":"104.21.75.42"},{"name":"edge.example","type":16,"TTL":120,"data":"text"}]}"#;
+    fn doh_ca_bundle_validation_matches_c_startup() {
+        let missing = std::env::temp_dir().join("r2o-tg14-missing-ca.pem");
+        let _ = std::fs::remove_file(&missing);
+        assert!(super::validate_doh_ca_bundle(&missing).is_err());
+
+        let params = rcgen::CertificateParams::new(Vec::new());
+        let ca = rcgen::Certificate::from_params(params).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "r2o-tg14-ca-{}-{}.pem",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, ca.serialize_pem().unwrap()).unwrap();
+        assert!(super::validate_doh_ca_bundle(&path).is_ok());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn doh_endpoint_order_and_transport_match_d2o() {
+        // Зафиксированный порядок и h1/h2 из C `doh_endpoints`.
         assert_eq!(
-            doh_answers(body)
+            super::DOH_ENDPOINTS
                 .iter()
-                .map(ToString::to_string)
+                .map(|endpoint| (endpoint.host, endpoint.ip, endpoint.http2))
                 .collect::<Vec<_>>(),
-            ["2606:4700:4700::1111", "104.21.75.42"]
+            [
+                ("d.webshiftvpn.ru", "31.31.207.68", true),
+                ("cloudflare-dns.com", "1.1.1.1", false),
+                ("dns.google", "8.8.8.8", false),
+                ("dns.sb", "185.222.222.222", true),
+            ]
         );
-        assert!(doh_answers(br#"{"Status":2,"Answer":[]}"#).is_empty());
+        assert_eq!(super::DOH_REQUEST_TIMEOUT, Duration::from_secs(2));
+        assert_eq!(super::DOH_TOTAL_TIMEOUT, Duration::from_secs(16));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn d2o_route_dns_public_ip_filter_matches_shared_vectors() {
+        let mut output = String::new();
+        for line in include_str!("../tests/fixtures/d2o_route_dns_public_ips.tsv").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut fields = line.split_whitespace();
+            let name = fields.next().expect("имя fixture");
+            let address = fields
+                .next()
+                .expect("адрес fixture")
+                .parse::<IpAddr>()
+                .expect("IP fixture");
+            let expected = fields.next().expect("ожидание fixture") == "1";
+            assert!(fields.next().is_none(), "лишнее поле в fixture {name}");
+
+            let actual = is_usable_edge_ip(&address);
+            assert_eq!(actual, expected, "{name}: {address}");
+            use std::fmt::Write as _;
+            writeln!(&mut output, "{name}={}", u8::from(actual)).unwrap();
+        }
+
+        let negative_domain = "kws2.negative-system-dns.example";
+        clear_cf_ip(negative_domain);
+        assert_eq!(
+            system_dns_error_result(libc::EAI_NONAME),
+            SystemDnsLookup::Negative
+        );
+        assert_eq!(
+            system_dns_error_result(libc::EAI_NODATA),
+            SystemDnsLookup::Negative
+        );
+        let negative_doh_calls = Arc::new(AtomicUsize::new(0));
+        let negative_doh_calls_for_lookup = Arc::clone(&negative_doh_calls);
+        let negative = resolve_cf_ips_with_status(
+            negative_domain,
+            || async { system_dns_error_result(libc::EAI_NONAME) },
+            move || async move {
+                negative_doh_calls_for_lookup.fetch_add(1, Ordering::Relaxed);
+                Some(vec!["188.114.97.1".parse().unwrap()])
+            },
+        )
+        .await;
+        assert!(negative.is_none());
+        assert_eq!(negative_doh_calls.load(Ordering::Relaxed), 0);
+        output.push_str("system-negative=skip\n");
+
+        let transient_domain = "kws2.transient-system-dns.example";
+        clear_cf_ip(transient_domain);
+        assert_eq!(
+            system_dns_error_result(libc::EAI_AGAIN),
+            SystemDnsLookup::Failed
+        );
+        let transient_doh_calls = Arc::new(AtomicUsize::new(0));
+        let transient_doh_calls_for_lookup = Arc::clone(&transient_doh_calls);
+        let transient = resolve_cf_ips_with_status(
+            transient_domain,
+            || async { system_dns_error_result(libc::EAI_AGAIN) },
+            move || async move {
+                transient_doh_calls_for_lookup.fetch_add(1, Ordering::Relaxed);
+                Some(vec!["188.114.97.1".parse().unwrap()])
+            },
+        )
+        .await;
+        assert_eq!(
+            transient,
+            Some(vec!["188.114.97.1".parse::<IpAddr>().unwrap()])
+        );
+        assert_eq!(transient_doh_calls.load(Ordering::Relaxed), 1);
+        output.push_str("system-transient=fallback\n");
+
+        if let Some(path) = std::env::var_os("R2O_TELEGRAM_ROUTE_DNS_DIFF_OUTPUT") {
+            std::fs::write(path, output).expect("записать C/Rust route-DNS результат");
+        }
     }
 
     #[tokio::test]

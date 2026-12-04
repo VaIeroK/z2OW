@@ -31,7 +31,7 @@ fi
 if [ "\$1 \$2" = "list chain" ]; then
     case "\$5" in
         z2k_tg_dst_pre|z2k_tg_dst_out)
-            [ "\$5" != z2k_tg_dst_out ] || printf 'meta mark 0x40000000 return\\n'
+            [ "\$5" != z2k_tg_dst_out ] || printf '%s\\n' 'meta mark & 0x10000000 == 0x10000000 counter packets 0 bytes 0 return' 'meta mark 0x40000000 return'
             printf 'ip daddr . tcp dport @z2k_tg_pair4 counter packets 0 bytes 0 redirect to :1443\\n'
             printf 'ip6 daddr . tcp dport @z2k_tg_pair6 counter packets 0 bytes 0 redirect to :1443\\n'
             if [ "\$5" = z2k_tg_dst_pre ]; then

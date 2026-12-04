@@ -4,28 +4,101 @@
 //! менять или повторно шифровать данные.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+use std::net::{IpAddr, SocketAddr};
+#[cfg(target_os = "linux")]
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6};
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 
 use tokio::net::TcpStream;
 
 use cipher::StreamCipher;
 
-use crate::crypto::{AesCtr256, DC_IDX_POS, HANDSHAKE_LEN, PROTO_TAG_POS, ProtoTag, make_cipher};
+use crate::crypto::{
+    AesCtr256, HANDSHAKE_LEN, PROTO_TAG_POS, ProtoTag, make_cipher, reserved_handshake_prefix,
+};
 
 /// Метаданные obfuscated2: DC может отсутствовать в прямом подключении.
 pub struct ClientInit {
     pub dc: Option<u32>,
     pub is_media: bool,
     pub proto: crate::crypto::ProtoTag,
+    /// Рукопожатие расшифровано официальным `secret` из dcOption.
+    pub used_official_secret: bool,
 }
 
-/// Проверить исходный порт по списку общей политики OpenWrt.
+/// Максимум секретов, как C `TG_TRANSPARENT_MAX_SECRETS`.
+pub const MAX_HANDSHAKE_SECRETS: usize = 16;
+
+/// Решение прозрачного маршрута, эквивалентное C `tg_transparent_select_route`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransparentSelection {
+    /// Прямой TCP к исходному адресу: official secret, CDN/tcpo-only,
+    /// либо неизвестное назначение без DC-hint.
+    DirectTcp { dc: u32, is_media: bool },
+    /// WSS/CF-маршрут к найденному dcOption.
+    Wss { dc: u32, is_media: bool },
+    /// Неизвестное назначение с DC-hint: WSS не выбирается.
+    Reject,
+}
+
+/// Выбрать direct/DD или WSS по найденному dcOption и данным рукопожатия.
+pub fn select_transparent_route(
+    init: &ClientInit,
+    endpoint: Option<&crate::dc_map::DcEndpoint>,
+) -> TransparentSelection {
+    let Some(endpoint) = endpoint else {
+        return if init.dc.is_none() {
+            TransparentSelection::DirectTcp {
+                dc: 0,
+                is_media: init.is_media,
+            }
+        } else {
+            TransparentSelection::Reject
+        };
+    };
+    let is_media = init.is_media || endpoint.media_only;
+    if init.used_official_secret || endpoint.cdn || endpoint.tcpo_only {
+        TransparentSelection::DirectTcp {
+            dc: endpoint.id,
+            is_media,
+        }
+    } else {
+        TransparentSelection::Wss {
+            dc: endpoint.id,
+            is_media,
+        }
+    }
+}
+
+/// Проверить исходный порт по списку общей политики перехвата.
 pub fn supports_destination_port(port: u16, configured_ports: &[u16]) -> bool {
-    port != 80 && configured_ports.contains(&port)
+    port != 0 && port != 80 && configured_ports.contains(&port)
 }
 
-/// Проверить исходный IP по CIDR общей политики OpenWrt.
+/// C `tg_listener_is_self_dial_addr`: порт 80/0 и непубличный адрес.
+pub fn is_self_dial_destination(destination: std::net::SocketAddr) -> bool {
+    destination.port() == 0
+        || destination.port() == 80
+        || !crate::dc_map::is_public_address(destination.ip())
+}
+
+/// C `destination_allowed`: лимиты политики, порт, CIDR и self-dial.
+pub fn destination_allowed(
+    destination: std::net::SocketAddr,
+    allowed_ports: &[u16],
+    allowed_cidrs: &[String],
+) -> bool {
+    !allowed_ports.is_empty()
+        && allowed_ports.len() <= 32
+        && !allowed_cidrs.is_empty()
+        && allowed_cidrs.len() <= 64
+        && supports_destination_port(destination.port(), allowed_ports)
+        && is_telegram_destination(destination.ip(), allowed_cidrs)
+        && !is_self_dial_destination(destination)
+}
+
+/// Проверить исходный IP по CIDR общей политики перехвата.
 pub fn is_telegram_destination(ip: IpAddr, cidrs: &[String]) -> bool {
     cidrs.iter().any(|cidr| cidr_contains(cidr, ip))
 }
@@ -91,6 +164,89 @@ pub fn direct_stream_ciphers(init: &[u8; HANDSHAKE_LEN]) -> (AesCtr256, AesCtr25
     (decrypt, encrypt)
 }
 
+/// Разобрать сырой `sockaddr_in`/`sockaddr_in6` из SO_ORIGINAL_DST.
+/// C `tg_listener_decode_original_dst_any`: family, port != 0, без scope/flow.
+#[cfg(target_os = "linux")]
+pub fn decode_original_destination(raw: &[u8]) -> Option<SocketAddr> {
+    let family_size = std::mem::size_of::<libc::sa_family_t>();
+    if raw.len() < family_size {
+        return None;
+    }
+    let mut family: libc::sa_family_t = 0;
+    // SAFETY: копируем ровно sizeof(sa_family_t) байт в локальную переменную.
+    unsafe {
+        std::ptr::copy_nonoverlapping(raw.as_ptr(), &mut family as *mut _ as *mut u8, family_size);
+    }
+    if family == libc::AF_INET as libc::sa_family_t {
+        let size = std::mem::size_of::<libc::sockaddr_in>();
+        if raw.len() < size {
+            return None;
+        }
+        // SAFETY: sockaddr_in содержит только числовые поля и байтовые массивы.
+        let mut addr: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+        // SAFETY: raw длиннее struct, копирование в локальную struct.
+        unsafe {
+            std::ptr::copy_nonoverlapping(raw.as_ptr(), &mut addr as *mut _ as *mut u8, size);
+        }
+        if addr.sin_family != libc::AF_INET as libc::sa_family_t || addr.sin_port == 0 {
+            return None;
+        }
+        return Some(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)),
+            u16::from_be(addr.sin_port),
+        )));
+    }
+    if family == libc::AF_INET6 as libc::sa_family_t {
+        let size = std::mem::size_of::<libc::sockaddr_in6>();
+        if raw.len() < size {
+            return None;
+        }
+        // SAFETY: sockaddr_in6 содержит только числовые поля и байтовые массивы.
+        let mut addr: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+        // SAFETY: raw длиннее struct, копирование в локальную struct.
+        unsafe {
+            std::ptr::copy_nonoverlapping(raw.as_ptr(), &mut addr as *mut _ as *mut u8, size);
+        }
+        if addr.sin6_family != libc::AF_INET6 as libc::sa_family_t || addr.sin6_port == 0 {
+            return None;
+        }
+        let address = Ipv6Addr::from(addr.sin6_addr.s6_addr);
+        let port = u16::from_be(addr.sin6_port);
+        return Some(match address.to_ipv4_mapped() {
+            Some(mapped) => SocketAddr::V4(SocketAddrV4::new(mapped, port)),
+            None => SocketAddr::V6(SocketAddrV6::new(address, port, 0, 0)),
+        });
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn original_destination_option(stream: &TcpStream, level: libc::c_int) -> io::Result<SocketAddr> {
+    let mut raw = [0u8; 128];
+    let mut len = raw.len() as libc::socklen_t;
+    // Значение 80: SO_ORIGINAL_DST (IPv4) и IP6T_SO_ORIGINAL_DST (IPv6).
+    // SAFETY: дескриптор открыт, буфер raw имеет переданную ядру длину.
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            level,
+            80,
+            raw.as_mut_ptr() as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let used = usize::try_from(len).unwrap_or(0).min(raw.len());
+    decode_original_destination(&raw[..used]).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "некорректный исходный адрес назначения",
+        )
+    })
+}
+
 /// Получить исходный адрес назначения, сохранённый nftables REDIRECT.
 pub fn original_destination(stream: &TcpStream) -> io::Result<SocketAddr> {
     #[cfg(target_os = "linux")]
@@ -99,13 +255,15 @@ pub fn original_destination(stream: &TcpStream) -> io::Result<SocketAddr> {
         let mapped_v4 =
             matches!(peer, SocketAddr::V6(addr) if addr.ip().to_ipv4_mapped().is_some());
         if peer.is_ipv4() || mapped_v4 {
-            match original_destination_v4(stream) {
-                Ok(addr) => Ok(addr.into()),
-                Err(v4_error) => original_destination_v6(stream).map_err(|_| v4_error),
+            match original_destination_option(stream, libc::SOL_IP) {
+                Ok(addr) => Ok(addr),
+                Err(v4_error) => {
+                    original_destination_option(stream, libc::IPPROTO_IPV6).map_err(|_| v4_error)
+                }
             }
         } else {
-            original_destination_v6(stream)
-                .or_else(|_| original_destination_v4(stream).map(Into::into))
+            original_destination_option(stream, libc::IPPROTO_IPV6)
+                .or_else(|_| original_destination_option(stream, libc::SOL_IP))
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -118,77 +276,19 @@ pub fn original_destination(stream: &TcpStream) -> io::Result<SocketAddr> {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn original_destination_v4(stream: &TcpStream) -> io::Result<SocketAddrV4> {
-    let mut addr: libc::sockaddr_in = unsafe { std::mem::zeroed() };
-    let mut len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
-    // Значение SO_ORIGINAL_DST из linux/netfilter_ipv4.h.
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_IP,
-            80,
-            &mut addr as *mut _ as *mut libc::c_void,
-            &mut len,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if (addr.sin_family as libc::c_int) != libc::AF_INET {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "исходный адрес назначения не является IPv4",
-        ));
-    }
-    Ok(SocketAddrV4::new(
-        Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)),
-        u16::from_be(addr.sin_port),
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn original_destination_v6(stream: &TcpStream) -> io::Result<SocketAddr> {
-    let mut addr: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
-    let mut len = std::mem::size_of::<libc::sockaddr_in6>() as libc::socklen_t;
-    // IP6T_SO_ORIGINAL_DST из linux/netfilter_ipv6/ip6_tables.h.
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::IPPROTO_IPV6,
-            80,
-            &mut addr as *mut _ as *mut libc::c_void,
-            &mut len,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if (addr.sin6_family as libc::c_int) != libc::AF_INET6 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "исходный адрес назначения не является IPv6",
-        ));
-    }
-    Ok(SocketAddr::V6(SocketAddrV6::new(
-        Ipv6Addr::from(addr.sin6_addr.s6_addr),
-        u16::from_be(addr.sin6_port),
-        addr.sin6_flowinfo,
-        addr.sin6_scope_id,
-    )))
-}
-
 /// Распознать obfuscated2; DC ID присутствует только в MTProxy-рукопожатии.
 pub fn parse_client_init(init: &[u8; HANDSHAKE_LEN]) -> Option<ClientInit> {
+    if reserved_handshake_prefix(init) {
+        return None;
+    }
     let mut decoded = *init;
-    make_cipher(&init[8..40], &init[40..56]).apply_keystream(&mut decoded);
+    make_cipher(&init[8..40], &init[40..56]).apply_keystream(&mut decoded[..PROTO_TAG_POS + 4]);
     let proto = ProtoTag::from_bytes(&decoded[PROTO_TAG_POS..PROTO_TAG_POS + 4])?;
-    let dc_idx = i16::from_le_bytes([decoded[DC_IDX_POS], decoded[DC_IDX_POS + 1]]);
-    let raw_dc = dc_idx.unsigned_abs() as u32;
     Some(ClientInit {
-        dc: (1..=999).contains(&raw_dc).then_some(raw_dc),
-        is_media: dc_idx < 0,
+        dc: None,
+        is_media: false,
         proto,
+        used_official_secret: false,
     })
 }
 
@@ -200,18 +300,24 @@ pub fn parse_client_init_with_secrets(
     if let Some(parsed) = parse_client_init(init) {
         return Some(parsed);
     }
+    // C `parse_client_handshake`: больше 16 секретов — отказ, без перебора.
+    if secrets.len() > MAX_HANDSHAKE_SECRETS {
+        return None;
+    }
 
     let mut parsed: Option<ClientInit> = None;
     for secret in secrets {
         let Some(handshake) = crate::crypto::parse_handshake(init, secret) else {
             continue;
         };
+        if !(1..=999).contains(&handshake.dc_id) {
+            return None;
+        }
         let candidate = ClientInit {
-            dc: (1..=999)
-                .contains(&handshake.dc_id)
-                .then_some(handshake.dc_id),
+            dc: Some(handshake.dc_id),
             is_media: handshake.is_media,
             proto: handshake.proto,
+            used_official_secret: true,
         };
         if let Some(previous) = &parsed {
             if previous.dc != candidate.dc
@@ -225,4 +331,147 @@ pub fn parse_client_init_with_secrets(
         }
     }
     parsed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ClientInit, TransparentSelection, select_transparent_route};
+    use crate::crypto::ProtoTag;
+    use crate::dc_map::DcEndpoint;
+    use std::net::IpAddr;
+
+    fn endpoint(tcpo_only: bool, cdn: bool, media_only: bool) -> DcEndpoint {
+        DcEndpoint {
+            id: 2,
+            address: "149.154.167.51".parse::<IpAddr>().unwrap(),
+            port: 443,
+            ipv6: false,
+            media_only,
+            tcpo_only,
+            cdn,
+            is_static: true,
+            this_port_only: false,
+            secret: None,
+            last_seen: 1_800_000_000,
+        }
+    }
+
+    fn init(dc: Option<u32>, is_media: bool, used_official_secret: bool) -> ClientInit {
+        ClientInit {
+            dc,
+            is_media,
+            proto: ProtoTag::Intermediate,
+            used_official_secret,
+        }
+    }
+
+    #[test]
+    fn official_secret_and_tcpo_only_force_direct_tcp() {
+        let listed = endpoint(false, false, false);
+        assert_eq!(
+            select_transparent_route(&init(Some(2), false, true), Some(&listed)),
+            TransparentSelection::DirectTcp {
+                dc: 2,
+                is_media: false
+            }
+        );
+        let tcpo = endpoint(true, false, true);
+        assert_eq!(
+            select_transparent_route(&init(Some(2), false, false), Some(&tcpo)),
+            TransparentSelection::DirectTcp {
+                dc: 2,
+                is_media: true
+            }
+        );
+        let cdn = endpoint(false, true, false);
+        assert_eq!(
+            select_transparent_route(&init(Some(2), false, false), Some(&cdn)),
+            TransparentSelection::DirectTcp {
+                dc: 2,
+                is_media: false
+            }
+        );
+    }
+
+    #[test]
+    fn destination_policy_rejects_bad_ports_cidrs_and_self_dial() {
+        let ports = [443u16, 5222];
+        let cidrs = vec!["149.154.0.0/16".to_string()];
+        assert!(super::destination_allowed(
+            "149.154.167.51:443".parse().unwrap(),
+            &ports,
+            &cidrs
+        ));
+        assert!(!super::destination_allowed(
+            "149.154.167.51:80".parse().unwrap(),
+            &ports,
+            &cidrs
+        ));
+        assert!(!super::destination_allowed(
+            "149.154.167.51:0".parse().unwrap(),
+            &[0, 443],
+            &cidrs
+        ));
+        assert!(!super::destination_allowed(
+            "8.8.8.8:443".parse().unwrap(),
+            &ports,
+            &cidrs
+        ));
+        // CIDR намеренно широкий: self-dial обязан отсечь приватный адрес.
+        assert!(!super::destination_allowed(
+            "10.0.0.1:443".parse().unwrap(),
+            &ports,
+            &["0.0.0.0/0".to_string()]
+        ));
+    }
+
+    #[test]
+    fn official_secret_is_reported_and_more_than_16_candidates_reject() {
+        let packet: [u8; crate::crypto::HANDSHAKE_LEN] = hex::decode(
+            "0001020304050607000102030405060708090a0b0c0d0e0f\
+             101112131415161718191a1b1c1d1e1f0001020304050607\
+             08090a0b0c0d0e0f7c380b6e418caed2",
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let secret = hex::decode("101112131415161718191a1b1c1d1e1f").unwrap();
+        let parsed = super::parse_client_init_with_secrets(&packet, std::slice::from_ref(&secret))
+            .expect("секретное рукопожатие");
+        assert_eq!(parsed.dc, Some(4));
+        assert!(parsed.is_media);
+        assert!(parsed.used_official_secret);
+
+        let mut many = vec![secret];
+        for index in 0..16u8 {
+            many.push(vec![0x40 + index]);
+        }
+        assert!(
+            super::parse_client_init_with_secrets(&packet, &many).is_none(),
+            "C отвергает более 16 кандидатов до разбора"
+        );
+    }
+
+    #[test]
+    fn regular_listed_endpoint_uses_wss_and_unknown_hint_is_rejected() {
+        let listed = endpoint(false, false, false);
+        assert_eq!(
+            select_transparent_route(&init(Some(2), false, false), Some(&listed)),
+            TransparentSelection::Wss {
+                dc: 2,
+                is_media: false
+            }
+        );
+        assert_eq!(
+            select_transparent_route(&init(Some(4), false, false), None),
+            TransparentSelection::Reject
+        );
+        assert_eq!(
+            select_transparent_route(&init(None, true, false), None),
+            TransparentSelection::DirectTcp {
+                dc: 0,
+                is_media: true
+            }
+        );
+    }
 }

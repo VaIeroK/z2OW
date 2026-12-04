@@ -1,5 +1,6 @@
 pub mod bridge;
 pub mod cf_domain_pool;
+mod cf_h2;
 pub mod cf_proxy_doh;
 pub mod config;
 pub mod crypto;
@@ -7,8 +8,11 @@ pub mod dc_discovery;
 pub mod dc_map;
 pub mod default_domains;
 pub mod diagnostics;
+mod doh_wire;
 pub mod limits;
+mod memory_budget;
 pub mod outbound;
+mod response_observer;
 pub mod routing;
 pub mod runtime;
 pub mod server;

@@ -1,6 +1,6 @@
-//! Shared per-process runtime state.
+//! Общее состояние процесса.
 //!
-//! Holds process-wide state shared by the transparent listener and DC routes.
+//! Содержит состояние, общее для прозрачного listener и маршрутов к узлам DC.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -17,12 +17,16 @@ pub struct Runtime {
     outbound: OutboundConnector,
     dc_map: Arc<DcMapStore>,
     cf_domain_pool: Arc<CfDomainPool>,
-    /// Preferred Cloudflare edges from `--cf-ip`. Empty means DNS picks the
-    /// anycast edge as usual.
+    /// Предпочтительные узлы Cloudflare из `--cf-ip`. Если список пуст,
+    /// DNS выбирает anycast-узел, как обычно.
     cf_ips: Vec<IpAddr>,
     /// Пользовательские Worker общие для маршрутизации и DC discovery.
     cf_worker_domains: Vec<String>,
+    /// Транспорт публичного CF proxy: auto/plain/tls.
+    cf_transport: crate::config::CfTransportMode,
     cf_fail_cooldown: Duration,
+    /// `TG_CA_BUNDLE`: доверенные корни для DoH, как C route_dns.
+    ca_bundle: Option<std::path::PathBuf>,
     stats: Arc<RuntimeStats>,
 }
 
@@ -38,9 +42,21 @@ impl Runtime {
             )),
             cf_ips: Vec::new(),
             cf_worker_domains: Vec::new(),
+            cf_transport: crate::config::CfTransportMode::Auto,
             cf_fail_cooldown: Duration::from_secs(60),
+            ca_bundle: None,
             stats: crate::stats::global(),
         }
+    }
+
+    /// Задать CA bundle для проверки TLS DoH (`TG_CA_BUNDLE`).
+    pub fn with_ca_bundle(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.ca_bundle = path;
+        self
+    }
+
+    pub fn ca_bundle(&self) -> Option<&std::path::Path> {
+        self.ca_bundle.as_deref()
     }
 
     /// Загрузить проверенный кэш карты DC из заданного файла.
@@ -60,7 +76,7 @@ impl Runtime {
         self
     }
 
-    /// Configure preferred Cloudflare edges (`--cf-ip`).
+    /// Настроить предпочтительные узлы Cloudflare (`--cf-ip`).
     pub fn with_cf_ips(mut self, ips: Vec<IpAddr>) -> Self {
         self.cf_ips = ips;
         self
@@ -69,6 +85,15 @@ impl Runtime {
     pub fn with_cf_worker_domains(mut self, domains: Vec<String>) -> Self {
         self.cf_worker_domains = domains;
         self
+    }
+
+    pub fn with_cf_transport(mut self, transport: crate::config::CfTransportMode) -> Self {
+        self.cf_transport = transport;
+        self
+    }
+
+    pub fn cf_transport(&self) -> crate::config::CfTransportMode {
+        self.cf_transport
     }
 
     pub fn with_cf_fail_cooldown(mut self, cooldown: Duration) -> Self {

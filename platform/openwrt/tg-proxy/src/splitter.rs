@@ -1,15 +1,14 @@
-//! MTProto message splitter.
+//! Разборщик сообщений MTProto.
 //!
-//! Each Telegram WebSocket message is expected to carry exactly **one**
-//! complete MTProto transport packet. If raw TCP chunks are forwarded without
-//! respecting packet boundaries, Telegram will reject or misparse the
-//! connection.
+//! Каждое сообщение WebSocket Telegram должно содержать ровно **один**
+//! полный транспортный пакет MTProto. Если пересылать фрагменты TCP без учёта
+//! границ пакетов, Telegram отвергнет соединение или неверно его разберёт.
 //!
-//! The upload bridge calls the splitter after decrypting the client stream and
-//! before encrypting it for Telegram. Packet lengths can therefore be parsed
-//! directly from the plaintext header. Only the encrypted packet currently
-//! being assembled is retained; a completed packet is moved straight into its
-//! WebSocket message without a second full-stream cipher or plaintext buffer.
+//! Мост загрузки вызывает разборщик после расшифровки потока клиента и перед
+//! шифрованием для Telegram. Поэтому длину пакета можно определить прямо из
+//! открытого заголовка. Хранится только собираемый зашифрованный пакет; готовый
+//! пакет сразу перемещается в сообщение WebSocket без второго шифра всего потока
+//! и без буфера открытых данных.
 
 use cipher::StreamCipher;
 
@@ -47,8 +46,8 @@ impl MsgSplitter {
         self.error.as_deref()
     }
 
-    /// Split plaintext MTProto bytes into packets and encrypt them in stream
-    /// order for the Telegram WebSocket connection.
+    /// Разделить открытые байты MTProto на пакеты и зашифровать их по порядку
+    /// потока для соединения WebSocket с Telegram.
     pub fn split_and_encrypt(&mut self, plaintext: &mut [u8], enc: &mut AesCtr256) -> Vec<Vec<u8>> {
         if plaintext.is_empty() || self.error.is_some() {
             return Vec::new();
@@ -99,7 +98,7 @@ impl MsgSplitter {
                 self.packet_len = Some(packet_len);
             }
 
-            let packet_len = self.packet_len.expect("packet length was parsed");
+            let packet_len = self.packet_len.expect("длина пакета должна быть разобрана");
             let remaining = packet_len - self.packet.len();
             let take = remaining.min(plaintext.len() - offset);
             let end = offset + take;
@@ -116,7 +115,7 @@ impl MsgSplitter {
         parts
     }
 
-    /// Flush any encrypted bytes buffered for an incomplete final packet.
+    /// Передать накопленные зашифрованные байты неполного последнего пакета.
     pub fn flush(&mut self) -> Vec<Vec<u8>> {
         if self.packet.is_empty() {
             return Vec::new();
