@@ -51,9 +51,10 @@ grep -Fq '<svg id="brand-composite-logo"' "$REPO/webpanel/www/index.html" \
 if node - "$REPO/webpanel/www/index.html" <<'NODE'
 const fs = require("fs");
 const html = fs.readFileSync(process.argv[2], "utf8");
-if (!html.includes('mask-type="alpha"')
-    || !html.includes('filter="url(#ow-logo-word-extract)"')
-    || !html.includes('filter="url(#ow-logo-accent-extract)"')
+const logo = html.match(/<svg id="brand-composite-logo"[\s\S]*?<\/svg>/)?.[0] || "";
+if (/<(?:mask|filter|image)\b/.test(logo)
+    || !logo.includes('href="/assets/openwrt/logo.svg#logo-ink"')
+    || !logo.includes('href="/assets/openwrt/logo.svg#logo-accent"')
     || !html.includes('fill="var(--ow-text-primary, var(--text, currentColor))"')
     || !html.includes('fill="var(--ow-accent, var(--accent, #00BA78))"')) process.exit(1);
 if (!html.includes('window.__z2kBrandName = name;')
@@ -62,7 +63,7 @@ NODE
 then
     _t_ok
 else
-    _t_bad "the logo separates original neutral and green artwork into theme-aware transparent SVG masks"
+    _t_bad "логотип использует два векторных слоя и цвета темы без растровых масок"
 fi
 
 if node - "$REPO/platform/openwrt/webpanel-brand/profile.json" "$REPO/webpanel/www/index.html" <<'NODE'

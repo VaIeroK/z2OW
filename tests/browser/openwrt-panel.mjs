@@ -2013,7 +2013,7 @@ try {
       `${appearance}: ow and the mark follow the green theme accent`);
     const visibleInk = await lockup.locator('#brand-composite-logo').evaluate(async node => {
       const source = new Image();
-      source.src = node.querySelector('[data-brand-source]').getAttribute('href');
+      source.src = node.querySelector('[data-brand-source]').getAttribute('href').split('#')[0];
       await source.decode();
       const canvas = document.createElement('canvas');
       canvas.width = source.naturalWidth;
@@ -2025,10 +2025,7 @@ try {
       for (let y = 0; y < canvas.height; y++) {
         for (let x = 0; x < canvas.width; x++) {
           const offset = (y * canvas.width + x) * 4;
-          const red = pixels[offset] / 255, green = pixels[offset + 1] / 255;
-          const wordAlpha = Math.max(0, 1.085106 * red - 0.085106);
-          const accentAlpha = Math.max(0, -1.574803 * red + 1.574803 * green - 0.148235);
-          if (Math.max(wordAlpha, accentAlpha) * 255 > 16) {
+          if (pixels[offset + 3] > 16) {
             left = Math.min(left, x); top = Math.min(top, y);
             right = Math.max(right, x); bottom = Math.max(bottom, y);
           }
@@ -2043,7 +2040,9 @@ try {
     });
     assert.ok(visibleInk.width >= 237 && visibleInk.height >= 48,
       `${appearance}: the source artwork fills the enlarged lockup at a useful size (${JSON.stringify(visibleInk)})`);
-    assert.deepEqual(logoRender.sources, ['/assets/openwrt/logo.svg', '/assets/openwrt/logo.svg']);
+    assert.deepEqual(logoRender.sources, ['/assets/openwrt/logo.svg#logo-ink', '/assets/openwrt/logo.svg#logo-accent']);
+    assert.equal(await lockup.locator('#brand-composite-logo filter, #brand-composite-logo mask').count(), 0,
+      `${appearance}: логотип отображается как вектор без масок и фильтров`);
     assert.equal(await page.locator('#brand-favicon').getAttribute('href'), '/assets/openwrt/favicon.svg');
     assert.equal(await page.locator('#brand-profile-theme').getAttribute('href'), '/assets/openwrt/theme.css');
     assert.equal(await page.locator('[data-theme-btn="' + appearance + '"]').getAttribute('aria-pressed'), 'true');

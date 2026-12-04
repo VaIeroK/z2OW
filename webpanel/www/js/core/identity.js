@@ -42,7 +42,9 @@ export function applyBranding(status) {
   if (!brand || !image || !wordmark || !logoSvg || !icon || !mask) return false;
 
   document.documentElement.classList.add("brand-profile-ready");
-  logoSvg.querySelectorAll("[data-brand-source]").forEach(source => source.setAttribute("href", logo));
+  logoSvg.querySelectorAll("[data-brand-source]").forEach(source => {
+    source.setAttribute("href", logo + "#" + source.getAttribute("data-brand-source"));
+  });
   brand.classList.add("brand-composite");
   wordmark.textContent = name;
   brand.setAttribute("aria-label", name + " — " + subtitle);

@@ -54,22 +54,10 @@
     <img id="brand-profile-logo" class="brand-profile-logo" src="favicon.svg?v=p-86.24" width="36" height="36" alt="">
     <span id="brand-wordmark" class="brand-wordmark">z2ow</span>
     <svg id="brand-composite-logo" viewBox="571 168 1166 240" width="214" height="44" preserveAspectRatio="xMidYMid meet" role="img" aria-label="z2ow">
-      <defs>
-        <filter id="ow-logo-word-extract" color-interpolation-filters="sRGB">
-          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.085106 0 0 0 -0.085106" />
-        </filter>
-        <filter id="ow-logo-accent-extract" color-interpolation-filters="sRGB">
-          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1.574803 1.574803 0 0 -0.148235" />
-        </filter>
-        <mask id="ow-logo-word-mask" maskUnits="userSpaceOnUse" mask-type="alpha" x="536" y="151" width="1242" height="270">
-          <image data-brand-source href="/assets/openwrt/logo.svg" width="2508" height="627" filter="url(#ow-logo-word-extract)" />
-        </mask>
-        <mask id="ow-logo-accent-mask" maskUnits="userSpaceOnUse" mask-type="alpha" x="536" y="151" width="1242" height="270">
-          <image data-brand-source href="/assets/openwrt/logo.svg" width="2508" height="627" filter="url(#ow-logo-accent-extract)" />
-        </mask>
-      </defs>
-      <rect id="brand-logo-ink" x="536" y="151" width="1242" height="270" fill="var(--ow-text-primary, var(--text, currentColor))" mask="url(#ow-logo-word-mask)" />
-      <rect id="brand-logo-accent" x="536" y="151" width="1242" height="270" fill="var(--ow-accent, var(--accent, #00BA78))" mask="url(#ow-logo-accent-mask)" />
+      <use id="brand-logo-ink" data-brand-source="logo-ink" href="/assets/openwrt/logo.svg#logo-ink"
+        fill="var(--ow-text-primary, var(--text, currentColor))" stroke="var(--ow-text-primary, var(--text, currentColor))" />
+      <use id="brand-logo-accent" data-brand-source="logo-accent" href="/assets/openwrt/logo.svg#logo-accent"
+        fill="var(--ow-accent, var(--accent, #00BA78))" stroke="var(--ow-accent, var(--accent, #00BA78))" />
     </svg>
   </a>
   <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="nav">
@@ -200,7 +188,7 @@
         if (!brand || !image || !wordmark || !logoSvg || !icon || !mask) return;
         document.documentElement.classList.add("brand-profile-ready");
         logoSvg.querySelectorAll("[data-brand-source]").forEach(function (source) {
-          source.setAttribute("href", logo);
+          source.setAttribute("href", logo + "#" + source.getAttribute("data-brand-source"));
         });
         brand.classList.add("brand-composite");
         wordmark.textContent = name;

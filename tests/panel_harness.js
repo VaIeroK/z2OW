@@ -114,6 +114,8 @@ if (BRAND_CASE) {
   brand.classList.add = name => brandClasses.add(name);
   brand.classList.contains = name => brandClasses.has(name);
   const logoSources = [mkEl(), mkEl()];
+  logoSources[0].setAttribute("data-brand-source", "logo-ink");
+  logoSources[1].setAttribute("data-brand-source", "logo-accent");
   mockNode("brand-composite-logo", {
     querySelectorAll(selector) { return selector === "[data-brand-source]" ? logoSources : []; },
   });
@@ -435,7 +437,7 @@ catch (e) { console.log("ЗАГРУЗКА УПАЛА: " + e.message); process.ex
     const mask = domById.get("brand-mask-icon");
     const theme = domById.get("brand-profile-theme");
     if (profile) {
-      expect(logoSvg && global.__z2kTestLogoSources.every(source => source.getAttribute("href") === "/assets/openwrt/logo.svg"), "OpenWrt profile supplies both SVG masks from the local artwork");
+      expect(logoSvg && global.__z2kTestLogoSources.every(source => source.getAttribute("href") === "/assets/openwrt/logo.svg#" + source.getAttribute("data-brand-source")), "Профиль OpenWrt подключает векторные части логотипа");
       expect(global.__z2kTestBrandClasses.has("brand-composite"), "OpenWrt profile selects its composite logo layout");
       expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1", "OpenWrt logo keeps the generic fallback image untouched");
       expect(wordmark && wordmark.textContent === "z2ow", "OpenWrt profile updates the HTML wordmark");
