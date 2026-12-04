@@ -2,7 +2,7 @@
 
 **z2ow** — адаптация [z2k](https://github.com/necronicle/z2k) для роутеров OpenWrt. Проект объединяет движок nfqws2, автоматический подбор стратегий, локальную веб-панель и диагностику. У z2ow собственные релизы, интеграция с OpenWrt и поддержка через репозиторий проекта.
 
-[Выпуски](https://github.com/t0fox/z2ow/releases) · [Сообщить о проблеме](https://github.com/t0fox/z2ow/issues) · [Руководство](docs/README.md)
+[Выпуски](https://github.com/t0fox/z2ow/releases) · [Сообщить о проблеме](https://github.com/t0fox/z2ow/issues) · [Руководство пользователя](docs/user-guide.md)
 
 - [Возможности](#возможности)
 - [Перед установкой](#перед-установкой)
@@ -161,6 +161,7 @@ z2ow uninstall
 
 | Документ | Что внутри |
 | --- | --- |
+| [Руководство пользователя](docs/user-guide.md) | Панель, диагностика, списки, стратегии, Telegram и WARP |
 | [Руководство OpenWrt](docs/openwrt-release-operations.md) | Установка, обновление, хранение данных, откат и удаление |
 | [Веб-панель](docs/openwrt-webpanel-contract.md) | Возможности панели и границы доступа |
 | [Архитектура](ARCHITECTURE.md) | Общий код z2k, OpenWrt-адаптеры и владение состоянием |
