@@ -2,13 +2,13 @@
   "schema": 1,
   "branch": "main",
   "platform": "openwrt",
-  "seq": 182,
-  "current": "p-87.37",
+  "seq": 196,
+  "current": "p-88.18",
   "upstream": {
     "repository": "necronicle/z2k",
     "branch": "z2k-enhanced",
-    "tag": "p-87.37",
-    "commit": "5031b082b3c9b1554b752fd8c30a3aa9ba71ad64"
+    "tag": "p-88.18",
+    "commit": "ff4970c945021f2a146a51f3bf36109c933aff87"
   },
   "history": [
     {"v": "r-1", "type": "reinstall", "ts": "2026-05-04T00:00:00Z", "ref": "vk-whitelist-ext", "desc": "Extend whitelist with VK service/CDN domains (vkuseraudio/vkuservideo/vk-cdn/mvk/vkpay/vkforms/etc) — fixes broken photo comments and other XHR over non-vk.com VK domains", "changed_files": ["lib/config.sh"]},
@@ -343,64 +343,78 @@
     {"v": "p-87.32", "type": "patch", "ts": "2026-11-11T07:47:26Z", "ref": "p-87.32", "desc": "Google Play снова обновляет приложения: серверы загрузки Google теперь обрабатываются так же, как видеосерверы YouTube, — с пробным соединением и переходом на соседний рабочий сервер.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lists/extra_strats/TCP/YT_GV/List.txt", "files/z2k-geosite.sh", "lib/config_official.sh", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false},
     {"v": "p-87.33", "type": "patch", "ts": "2026-11-11T10:41:01Z", "ref": "p-87.33", "desc": "Видео и трансляции YouTube стартуют за 2–4 секунды вместо 8–14: если кэш YouTube у провайдера тормозит, роутер сразу ведёт браузер на серверы Google. Telegram больше не отказывает соединениям, когда несколько устройств выходят в интернет через один адрес — например, через второй роутер или VPN. Обновление не срывается, если во время него выходит новая версия; из «Стратегий» окончательно убраны строки с адресами видеосерверов.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lua/z2k-state-persist.lua", "files/z2k-diag.sh", "lib/auto_update.sh", "mtproxy-client/builds/tg-mtproxy-client-linux-386", "mtproxy-client/builds/tg-mtproxy-client-linux-amd64", "mtproxy-client/builds/tg-mtproxy-client-linux-arm", "mtproxy-client/builds/tg-mtproxy-client-linux-arm64", "mtproxy-client/builds/tg-mtproxy-client-linux-mips", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64el", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64le", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsel", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsle", "mtproxy-client/builds/tg-mtproxy-client-linux-ppc64", "mtproxy-client/builds/tg-mtproxy-client-linux-riscv64", "mtproxy-client/builds/tg-mtproxy-client-linux-x86", "webpanel/www/js/pages/toggles.js", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["refresh-binaries", "restart-service"], "full_install": false},
     {"v": "p-87.36", "type": "patch", "ts": "2026-11-11T16:26:41Z", "ref": "p-87.36", "desc": "Видео YouTube и обновления приложений в Google Play снова работают у всех: отменён отказ кэшу провайдера из прошлой версии. WhatsApp и Instagram работают и при установленном AdGuard Home. Обновление больше не меняет ваши переключатели в «Режимах», а Telegram при сбоях сервера переподключается с паузой.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/z2k-agh-rewrites.awk", "files/z2k-agh-sync.sh", "files/z2k-diag.sh", "files/z2k-insta-ip-refresh.sh", "lib/auto_update.sh", "lib/config_official.sh", "lib/install.sh", "lib/menu.sh", "mtproxy-client/builds/tg-mtproxy-client-linux-386", "mtproxy-client/builds/tg-mtproxy-client-linux-amd64", "mtproxy-client/builds/tg-mtproxy-client-linux-arm", "mtproxy-client/builds/tg-mtproxy-client-linux-arm64", "mtproxy-client/builds/tg-mtproxy-client-linux-mips", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64el", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64le", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsel", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsle", "mtproxy-client/builds/tg-mtproxy-client-linux-ppc64", "mtproxy-client/builds/tg-mtproxy-client-linux-riscv64", "mtproxy-client/builds/tg-mtproxy-client-linux-x86", "webpanel/www/js/pages/toggles.js", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "z2k.sh", "UPDATES.json"], "steps": ["regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false},
-    {"v": "p-87.37", "type": "patch", "ts": "2026-11-11T19:25:19Z", "ref": "p-87.37", "desc": "YouTube работает как утром 11 ноября: настройки видео возвращены к прежним. Остальные исправления последних версий — WhatsApp и Instagram с AdGuard Home, сохранение переключателей, Telegram — остаются.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lists/extra_strats/TCP/YT_GV/List.txt", "files/lua/z2k-state-persist.lua", "files/z2k-geosite.sh", "lib/config_official.sh", "mtproxy-client/builds/tg-mtproxy-client-linux-386", "mtproxy-client/builds/tg-mtproxy-client-linux-amd64", "mtproxy-client/builds/tg-mtproxy-client-linux-arm", "mtproxy-client/builds/tg-mtproxy-client-linux-arm64", "mtproxy-client/builds/tg-mtproxy-client-linux-mips", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64el", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64le", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsel", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsle", "mtproxy-client/builds/tg-mtproxy-client-linux-ppc64", "mtproxy-client/builds/tg-mtproxy-client-linux-riscv64", "mtproxy-client/builds/tg-mtproxy-client-linux-x86", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false}
+    {"v": "p-87.37", "type": "patch", "ts": "2026-11-11T19:25:19Z", "ref": "p-87.37", "desc": "YouTube работает как утром 11 ноября: настройки видео возвращены к прежним. Остальные исправления последних версий — WhatsApp и Instagram с AdGuard Home, сохранение переключателей, Telegram — остаются.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lists/extra_strats/TCP/YT_GV/List.txt", "files/lua/z2k-state-persist.lua", "files/z2k-geosite.sh", "lib/config_official.sh", "mtproxy-client/builds/tg-mtproxy-client-linux-386", "mtproxy-client/builds/tg-mtproxy-client-linux-amd64", "mtproxy-client/builds/tg-mtproxy-client-linux-arm", "mtproxy-client/builds/tg-mtproxy-client-linux-arm64", "mtproxy-client/builds/tg-mtproxy-client-linux-mips", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64el", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64le", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsel", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsle", "mtproxy-client/builds/tg-mtproxy-client-linux-ppc64", "mtproxy-client/builds/tg-mtproxy-client-linux-riscv64", "mtproxy-client/builds/tg-mtproxy-client-linux-x86", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false},
+    {"v": "p-88.1", "type": "patch", "ts": "2026-11-13T22:46:26Z", "ref": "p-88.1", "desc": "Обновления приложений в Google Play снова скачиваются, а ролики YouTube реже зависают на старте: исправлены обрывы при первом соединении и ускорен обход блокировки по ответу сервера. Убрана подмена адреса видео — пользы она не давала.", "changed_files": ["webpanel/www/index.html", "files/000-zapret2.sh", "files/S99zapret2.new", "files/lua/z2k-alert.lua", "files/lua/z2k-preflight.lua", "files/lua/z2k-quic-silence.lua", "files/lua/z2k-state-persist.lua", "files/z2k-diag.sh", "lib/config.sh", "lib/config_official.sh", "lib/install.sh", "lib/menu.sh", "quic_strats.ini", "webpanel/cgi/actions.sh", "webpanel/cgi/api.sh", "webpanel/www/js/pages/credits.js", "webpanel/www/js/pages/policy.js", "webpanel/www/js/pages/strategies.js", "webpanel/www/js/pages/toggles.js", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["regen-strategies", "regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false},
+    {"v": "p-88.2", "type": "patch", "ts": "2026-11-14T20:46:32Z", "ref": "p-88.2", "desc": "WARP: исключения по доменам срабатывают сразу, в том числе на телефонах и компьютерах в сетях с IPv6, а открытые соединения больше не обрываются при смене маршрута. Если у провайдера есть IPv6, WARP теперь пропускает и его — сайты больше не открываются в обход WARP.", "changed_files": ["webpanel/www/index.html", "files/ndm/93-z2k-warp.sh", "files/z2k-warp-list-filter.awk", "files/z2k-warp.sh", "lib/install.sh", "webpanel/cgi/api.sh", "webpanel/www/js/pages/warp.js", "z2k-warpd/builds/z2k-warpd-linux-amd64", "z2k-warpd/builds/z2k-warpd-linux-arm", "z2k-warpd/builds/z2k-warpd-linux-arm64", "z2k-warpd/builds/z2k-warpd-linux-mips", "z2k-warpd/builds/z2k-warpd-linux-mips64el", "z2k-warpd/builds/z2k-warpd-linux-mipsel", "z2k-warpd/builds/z2k-warpd-linux-mipsle", "z2k-warpd/builds/z2k-warpd-linux-ppc64", "z2k-warpd/builds/z2k-warpd-linux-riscv64", "z2k-warpd/builds/z2k-warpd-linux-x86", "UPDATES.json"], "steps": ["refresh-binaries"], "full_install": false},
+    {"v": "p-88.3", "type": "patch", "ts": "2026-11-14T22:14:46Z", "ref": "p-88.3", "desc": "Telegram снова работает через одно общее соединение, как до 10 ноября: вернули проверенную схему, с которой было меньше обрывов. Веб-версия WhatsApp снова открывается у тех, у кого не загружалась. В благодарностях появился новый спонсор — Den.", "changed_files": ["webpanel/www/index.html", "files/init.d/S98tg-tunnel", "files/ndm/90-z2k-tg-redirect.sh", "files/z2k-tg-redirect.sh", "files/z2k-tg-watchdog.sh", "lib/menu.sh", "mtproxy-client/builds/tg-mtproxy-client-linux-386", "mtproxy-client/builds/tg-mtproxy-client-linux-amd64", "mtproxy-client/builds/tg-mtproxy-client-linux-arm", "mtproxy-client/builds/tg-mtproxy-client-linux-arm64", "mtproxy-client/builds/tg-mtproxy-client-linux-mips", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64el", "mtproxy-client/builds/tg-mtproxy-client-linux-mips64le", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsel", "mtproxy-client/builds/tg-mtproxy-client-linux-mipsle", "mtproxy-client/builds/tg-mtproxy-client-linux-ppc64", "mtproxy-client/builds/tg-mtproxy-client-linux-riscv64", "mtproxy-client/builds/tg-mtproxy-client-linux-x86", "webpanel/www/js/pages/credits.js", "UPDATES.json"], "steps": ["refresh-binaries"], "full_install": false},
+    {"v": "p-88.4", "type": "patch", "ts": "2026-11-16T12:33:47Z", "ref": "p-88.4", "desc": "Переключатели «YouTube без QUIC» и «Весь QUIC через TCP» теперь действительно ускоряют старт видео: роутер сразу отклоняет такое подключение, и браузер или приложение без ожидания переходит на обычное соединение. Раньше попытка просто терялась, и устройство ждало ответа.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lua/z2k-quic-reject.lua", "files/z2k-config-validator.sh", "lib/config_official.sh", "webpanel/www/js/pages/toggles.js", "z2k.sh", "UPDATES.json"], "steps": ["regen-config", "validate-config", "restart-service"], "full_install": false},
+    {"v": "p-88.6", "type": "patch", "ts": "2026-11-16T16:42:08Z", "ref": "p-88.6", "desc": "Улучшена диагностика: отчёт включает дополнительные ошибки и точнее показывает настройки. Исправлена очистка после удаления, обновлена инструкция по установке и работе с веб-панелью.", "changed_files": ["webpanel/www/index.html", "files/z2k-diag.sh", "lib/install.sh", "webpanel/cgi/actions.sh", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.7", "type": "patch", "ts": "2026-11-17T21:15:20Z", "ref": "p-88.7", "desc": "Удалена статическая подмена DNS для redirector.googlevideo.com. Обновление автоматически очищает старые записи этого имени в Keenetic; остальные настройки DNS сохраняются.", "changed_files": ["webpanel/www/index.html", "files/z2k-redirector-ip-refresh.sh", "files/z2k-update-lists.sh", "lib/auto_update.sh", "lib/install.sh", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.8", "type": "patch", "ts": "2026-11-20T09:14:30Z", "ref": "p-88.8", "desc": "Добавлена благодарность WanTBeeR за оплату токенов ИИ для разработки z2k.", "changed_files": ["webpanel/www/index.html", "lib/menu.sh", "webpanel/www/js/pages/credits.js", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.10", "type": "patch", "ts": "2026-11-22T12:16:25Z", "ref": "p-88.10", "desc": "Видеокэши c.youtube.com снова используют обычные TCP-стратегии YouTube. В веб-панель добавлена благодарность Kurdt_Kobain за поддержку проекта, а в README возвращена команда полной зачистки zapret и zapret2.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/lists/extra_strats/TCP/YT_GV/List.txt", "files/z2k-geosite.sh", "lib/config_official.sh", "lib/menu.sh", "webpanel/www/js/pages/credits.js", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["regen-config", "validate-config", "refresh-binaries", "restart-service"], "full_install": false},
+    {"v": "p-88.11", "type": "patch", "ts": "2026-11-22T14:20:57Z", "ref": "p-88.11", "desc": "Для Instagram, WhatsApp и Facebook CDN роутер сохраняет все проверенные адреса и ищет отдельную рабочую замену для каждого недоступного. В дополнительные домены добавлен blockme.site. Видеокэши c.youtube.com по-прежнему используют обычные стратегии YouTube.", "changed_files": ["webpanel/www/index.html", "files/lists/extra-domains.txt", "files/z2k-insta-ip-refresh.sh", "lib/install.sh", "lib/menu.sh", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.13", "type": "patch", "ts": "2026-11-22T18:26:07Z", "ref": "p-88.13", "desc": "Роутер теперь учитывает адреса видеосерверов YouTube, когда устройство обращается к внешнему DNS-серверу по UDP. Исправили проверку DNS по IPv6 и через TLS. Добавили Сергея в благодарности за поддержку проекта.", "changed_files": ["webpanel/www/index.html", "files/S99zapret2.new", "files/z2k-dns-check.sh", "lib/menu.sh", "webpanel/cgi/actions.sh", "webpanel/www/js/pages/credits.js", "z2k-detect/builds/z2k-detect-linux-386", "z2k-detect/builds/z2k-detect-linux-amd64", "z2k-detect/builds/z2k-detect-linux-arm", "z2k-detect/builds/z2k-detect-linux-arm64", "z2k-detect/builds/z2k-detect-linux-mips", "z2k-detect/builds/z2k-detect-linux-mips64le", "z2k-detect/builds/z2k-detect-linux-mipsle", "z2k-detect/builds/z2k-detect-linux-ppc64", "z2k-detect/builds/z2k-detect-linux-riscv64", "UPDATES.json"], "steps": ["refresh-binaries", "restart-service"], "full_install": false},
+    {"v": "p-88.15", "type": "patch", "ts": "2026-11-23T09:24:54Z", "ref": "p-88.15", "desc": "Обновили инструкции по настройкам видео YouTube и добавили подсказку по сортировке стратегий по возрасту.", "changed_files": ["webpanel/www/index.html", "webpanel/www/js/pages/strategies.js", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.16", "type": "patch", "ts": "2026-11-24T06:46:19Z", "ref": "p-88.16", "desc": "Контрольный выпуск. Только попробуй пожаловаться, что эта версия хоть что-то сломала. Ведь в этой версии ничего не менялось. Иди читай документацию, а не ной.", "changed_files": ["webpanel/www/index.html", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.17", "type": "patch", "ts": "2026-11-30T14:39:44Z", "ref": "p-88.17", "desc": "Добавили «За нашу Советскую Родину» в благодарности проекта.", "changed_files": ["webpanel/www/index.html", "lib/menu.sh", "webpanel/www/js/pages/credits.js", "UPDATES.json"], "steps": [], "full_install": false},
+    {"v": "p-88.18", "type": "patch", "ts": "2026-11-30T19:48:11Z", "ref": "p-88.18", "desc": "Добавили «здесь был Серж» в благодарности проекта.", "changed_files": ["webpanel/www/index.html", "lib/menu.sh", "webpanel/www/js/pages/credits.js", "UPDATES.json"], "steps": [], "full_install": false}
   ],
   "artifacts": {
     "arm64": {
       "filename": "openwrt-rootfs-arm64.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-arm64.tar.gz",
-      "sha256": "fd1cd67ae778c70fc9db95fb81270cb9d688908fc1ab8b2f660d6776af17288c",
-      "size_bytes": 13826427,
-      "unpacked_size_bytes": 32220748
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-arm64.tar.gz",
+      "sha256": "26ccc3fb69fd7b80da1d9f37198a4c09ca464b2ac97c52506c27336a9d0cbd10",
+      "size_bytes": 13014188,
+      "unpacked_size_bytes": 31482668
     },
     "arm": {
       "filename": "openwrt-rootfs-arm.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-arm.tar.gz",
-      "sha256": "ae67c023a4f50249463dc096eb7d9e5d91c5d19d4f578f4875ac93bbae114a35",
-      "size_bytes": 14271343,
-      "unpacked_size_bytes": 33315040
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-arm.tar.gz",
+      "sha256": "fb398f20085c114cb63148aa8b671974c5c9bf1b7d40e791e538fd788699d0bd",
+      "size_bytes": 13460154,
+      "unpacked_size_bytes": 32513056
     },
     "x86_64": {
       "filename": "openwrt-rootfs-x86_64.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-x86_64.tar.gz",
-      "sha256": "3e2e38f7a89b98a4fbb52fad0ef0ce75a6ef6844314b10a45eec0ac38bd3f993",
-      "size_bytes": 14789487,
-      "unpacked_size_bytes": 34435784
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-x86_64.tar.gz",
+      "sha256": "bff6fbbaeab3a544c9ae4a6c3337246cc386534500ffec386cbe38021f926773",
+      "size_bytes": 13983181,
+      "unpacked_size_bytes": 33657112
     },
     "x86": {
       "filename": "openwrt-rootfs-x86.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-x86.tar.gz",
-      "sha256": "3bc6b71992c5db80158651ad6aacb18239df7033dcce15b28a7d6d243b25fb65",
-      "size_bytes": 14306564,
-      "unpacked_size_bytes": 33149776
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-x86.tar.gz",
+      "sha256": "5b8808da86724a02db8f8c344e98a49df56a236deac967699b2708e6ca3fab78",
+      "size_bytes": 13493817,
+      "unpacked_size_bytes": 32362752
     },
     "mips": {
       "filename": "openwrt-rootfs-mips.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-mips.tar.gz",
-      "sha256": "5fb7928599b4b522fd86355d6fce060f538fda90ffa8a6865f6323e1c4119446",
-      "size_bytes": 14126152,
-      "unpacked_size_bytes": 36816461
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-mips.tar.gz",
+      "sha256": "795a26574fe047848ed265002dea2e92a0f26f6b431baa2da832947ac38eb096",
+      "size_bytes": 13314636,
+      "unpacked_size_bytes": 36075917
     },
     "mipsel": {
       "filename": "openwrt-rootfs-mipsel.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-mipsel.tar.gz",
-      "sha256": "6fe051ae3a27e7f74fa7094c2f4f89135e001de687c4f1332938b48c89229902",
-      "size_bytes": 14062415,
-      "unpacked_size_bytes": 36820373
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-mipsel.tar.gz",
+      "sha256": "b6339954f38aca8b536e1410dd3c63be7dd51bda98674df54e7ef4dbb0b0650e",
+      "size_bytes": 13252716,
+      "unpacked_size_bytes": 36079829
     },
     "riscv64": {
       "filename": "openwrt-rootfs-riscv64.tar.gz",
-      "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs-riscv64.tar.gz",
-      "sha256": "c4eb419bc98dffc3a4013b956d20fadc6867c03166814a9134e40cb4e5161c4c",
-      "size_bytes": 14110179,
-      "unpacked_size_bytes": 32573084
+      "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs-riscv64.tar.gz",
+      "sha256": "b50db69de59a49340fc01a599816f10330c869d7d884ac526c12d86dbb0a6b69",
+      "size_bytes": 13299120,
+      "unpacked_size_bytes": 31769244
     }
   },
   "artifact": {
     "filename": "openwrt-rootfs.tar.gz",
-    "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-3038231f3ce8c403893a1784ea9026c2d5618b4b/openwrt-rootfs.tar.gz",
-    "sha256": "40eedcf6cdd11281fb4a44b6b984bd634858cbd6ef30c3cb6bcd6cdebe70a4bf",
-    "size_bytes": 81367353
+    "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-9b02cf0e4d58226fe9bc8c996240c0470f4fb195/openwrt-rootfs.tar.gz",
+    "sha256": "2030c708b8b4d9ef9ec6fae49a02610aca24f1dcda35550f035678637703979a",
+    "size_bytes": 80628284
   },
   "signing": {
     "key_id": "916b1459a03961d66af48ddb2165afbed3c0d7445f75c8b7c95adbb5fc044bae"
