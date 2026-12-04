@@ -171,6 +171,11 @@ case "\$*" in
 esac
 EOF
 chmod +x "$T/bin/uci"
+cat > "$T/bin/ps" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$T/bin/ps"
 _diag_insta=$(PATH="$T/bin:$PATH" Z2K_PLATFORM=openwrt Z2K_ROOT="$REPO" \
     Z2K_ETC="$T/etc/z2k" Z2K_STATE="$T/insta-state" \
     Z2K_CONFIG="$T/etc/config" Z2K_INSTA_HOSTS_FILE="$T/insta-state/insta-hosts" \
@@ -184,6 +189,8 @@ assert_contains "OpenWrt Insta report counts refresh-managed hostnames" \
     "$T/diag-insta.txt" 'managed hostnames=12'
 assert_contains "OpenWrt diag distinguishes an unproven running DNS configuration" \
     "$T/diag-insta.txt" 'runtime=inactive'
+assert_contains "обновление адресов включено при отсутствии явной настройки" \
+    "$T/diag-insta.txt" 'Insta IP refresh  : enabled (default)'
 
 mkdir -p "$T/runtime"
 printf 'addn-hosts=%s\n' "$T/insta-state/insta-hosts" > "$T/runtime/dnsmasq.conf"

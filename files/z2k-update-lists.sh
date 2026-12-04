@@ -1056,10 +1056,8 @@ main() {
         log_msg "No changes detected"
     fi
 
-    # Refresh Instagram/cdninstagram ndmc records from a live DNS lookup on
-    # the EU VPS. The script self-skips on non-Keenetic systems, when the
-    # user disabled it (Z2K_INSTA_IP_REFRESH=0), or when the user already
-    # cleared all insta records via menu [I].
+    # Обновить адреса Instagram и WhatsApp. Скрипт проверяет настройки
+    # пользователя и выбирает хранилище записей для текущей платформы.
     if [ -x "${ZAPRET2_DIR}/z2k-insta-ip-refresh.sh" ]; then
         log_msg "Running insta-ip refresh..."
         sh "${ZAPRET2_DIR}/z2k-insta-ip-refresh.sh" >/dev/null 2>&1 || \

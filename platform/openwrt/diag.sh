@@ -567,9 +567,10 @@ print_insta() {
     else
         printf 'dnsmasq addnhosts: unregistered; no active OpenWrt DNS pin configuration\n'
     fi
-    case "$_refresh" in
-        0) printf 'Insta IP refresh  : disabled by user\n' ;;
-        1) printf 'Insta IP refresh  : enabled\n' ;;
+    case "$_refresh:$_dns" in
+        0:*|*:0) printf 'Insta IP refresh  : disabled by user\n' ;;
+        1:*) printf 'Insta IP refresh  : enabled\n' ;;
+        :*) printf 'Insta IP refresh  : enabled (default)\n' ;;
         *) printf 'Insta IP refresh  : not-observed\n' ;;
     esac
 }
