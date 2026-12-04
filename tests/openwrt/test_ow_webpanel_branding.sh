@@ -8,7 +8,7 @@ _brand_json="$(Z2K_ROOT="$REPO/.brand-test-root" . "$REPO/platform/openwrt/webpa
 if [ -n "$_brand_json" ] && printf '%s\n' "$_brand_json" | node -e '
   const fs=require("fs");
   const profile=JSON.parse("{"+fs.readFileSync(0,"utf8").trim()+"}").brand;
-  const want={name:"z2ow",subtitle:"OpenWrt edition",logo:"/assets/openwrt/logo.png",favicon:"/assets/openwrt/favicon.svg",theme:"/assets/openwrt/theme.css"};
+  const want={name:"z2ow",subtitle:"OpenWrt edition",logo:"/assets/openwrt/logo.svg",favicon:"/assets/openwrt/favicon.svg",theme:"/assets/openwrt/theme.css"};
   if (JSON.stringify(profile)!==JSON.stringify(want)) process.exit(1);
 ' 2>/dev/null; then
     _t_ok
@@ -26,23 +26,14 @@ else
     _t_bad "GET /status adds the brand profile only on OpenWrt"
 fi
 
-for _file in mark.svg logo.png favicon.svg theme.css profile.json; do
+for _file in mark.svg logo.svg favicon.svg theme.css profile.json; do
     if [ -s "$REPO/platform/openwrt/webpanel-brand/$_file" ]; then _t_ok; else _t_bad "profile asset exists: $_file"; fi
 done
-if node - "$REPO/platform/openwrt/webpanel-brand/logo.png" <<'NODE'
-const fs = require("fs");
-const crypto = require("crypto");
-const path = process.argv[2];
-const image = fs.readFileSync(path);
-const hash = crypto.createHash("sha256").update(image).digest("hex").toUpperCase();
-if (image.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
-    || image.readUInt32BE(16) !== 2508 || image.readUInt32BE(20) !== 627
-    || hash !== "79A450AB9F489EA56A28CAB8D402A85FAF2FE69621D655EBEBCA08482065E3AA") process.exit(1);
-NODE
-then
+if grep -Fq '<title id="logo-title">z2ow</title>' "$REPO/platform/openwrt/webpanel-brand/logo.svg" \
+    && grep -Fq 'width="2508" height="627" viewBox="0 0 2508 627"' "$REPO/platform/openwrt/webpanel-brand/logo.svg"; then
     _t_ok
 else
-    _t_bad "the supplied 2508×627 logo stays byte-for-byte unchanged"
+    _t_bad "SVG содержит новое название и подходит к существующей рамке логотипа"
 fi
 grep -Fq '<svg id="brand-composite-logo"' "$REPO/webpanel/www/index.html" \
     && grep -Fq 'data-brand-source' "$REPO/webpanel/www/index.html" \
@@ -78,7 +69,7 @@ if node - "$REPO/platform/openwrt/webpanel-brand/profile.json" "$REPO/webpanel/w
 const fs = require("fs");
 const profile = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const html = fs.readFileSync(process.argv[3], "utf8");
-if (profile.name !== "z2ow" || profile.logo !== "/assets/openwrt/logo.png"
+if (profile.name !== "z2ow" || profile.logo !== "/assets/openwrt/logo.svg"
     || profile.favicon !== "/assets/openwrt/favicon.svg"
     || profile.theme !== "/assets/openwrt/theme.css") process.exit(1);
 if (!html.includes('fetch("/assets/openwrt/profile.json"') || !html.includes("window.__z2kBrandName = name;")) process.exit(1);
@@ -94,7 +85,7 @@ fi
 # the product bytes; they have no package lifecycle of their own.
 grep -q 'platform/openwrt/webpanel-brand/\*' "$REPO/scripts/openwrt/stage-rootfs.sh" \
     && _t_ok || _t_bad "full rootfs builder stages the brand assets"
-for _src in mark.svg logo.png favicon.svg theme.css profile.json; do
+for _src in mark.svg logo.svg favicon.svg theme.css profile.json; do
     [ -s "$REPO/platform/openwrt/webpanel-brand/$_src" ] \
         && _t_ok || _t_bad "full rootfs source asset exists: $_src"
 done
@@ -176,7 +167,7 @@ fi
 # resulting docroot with each source asset.
 _stage="$(mktemp -d "${TMPDIR:-/tmp}/ow-brand.XXXXXX")" || exit 1
 mkdir -p "$_stage/usr/lib/z2k/www/assets/openwrt"
-for _asset in mark.svg logo.png favicon.svg theme.css profile.json; do
+for _asset in mark.svg logo.svg favicon.svg theme.css profile.json; do
     printf 'stale package bytes\n' > "$_stage/usr/lib/z2k/www/assets/openwrt/$_asset"
     cp "$REPO/platform/openwrt/webpanel-brand/$_asset" \
         "$_stage/usr/lib/z2k/www/assets/openwrt/$_asset"

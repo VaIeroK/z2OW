@@ -41,7 +41,7 @@ for (const [needle, replacement] of tgFlowInstrumentation) {
 fs.writeFileSync(tgFlowFixturePath, tgFlowFixture);
 const profileDir = path.join(www, 'assets/openwrt');
 fs.mkdirSync(profileDir, { recursive: true });
-for (const name of ['mark.svg', 'logo.png', 'favicon.svg', 'theme.css', 'profile.json']) {
+for (const name of ['mark.svg', 'logo.svg', 'favicon.svg', 'theme.css', 'profile.json']) {
   const source = path.join(repo, 'platform/openwrt/webpanel-brand', name);
   if (fs.existsSync(source)) fs.copyFileSync(source, path.join(profileDir, name));
 }
@@ -2043,7 +2043,7 @@ try {
     });
     assert.ok(visibleInk.width >= 237 && visibleInk.height >= 48,
       `${appearance}: the source artwork fills the enlarged lockup at a useful size (${JSON.stringify(visibleInk)})`);
-    assert.deepEqual(logoRender.sources, ['/assets/openwrt/logo.png', '/assets/openwrt/logo.png']);
+    assert.deepEqual(logoRender.sources, ['/assets/openwrt/logo.svg', '/assets/openwrt/logo.svg']);
     assert.equal(await page.locator('#brand-favicon').getAttribute('href'), '/assets/openwrt/favicon.svg');
     assert.equal(await page.locator('#brand-profile-theme').getAttribute('href'), '/assets/openwrt/theme.css');
     assert.equal(await page.locator('[data-theme-btn="' + appearance + '"]').getAttribute('aria-pressed'), 'true');

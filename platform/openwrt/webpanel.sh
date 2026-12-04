@@ -27,7 +27,7 @@ z2k_ow_payload_tag() {
     z2k_ow_release_state_payload_tag "${Z2K_OW_INSTALLED_RELEASE_FILE:-${Z2K_STATE:-/etc/z2k/state}/installed-release}"
 }
 
-wp_brand_json() { printf '"brand":{"name":"z2ow","subtitle":"OpenWrt edition","logo":"/assets/openwrt/logo.png","favicon":"/assets/openwrt/favicon.svg","theme":"/assets/openwrt/theme.css"}'; }
+wp_brand_json() { printf '"brand":{"name":"z2ow","subtitle":"OpenWrt edition","logo":"/assets/openwrt/logo.svg","favicon":"/assets/openwrt/favicon.svg","theme":"/assets/openwrt/theme.css"}'; }
 
 # The panel helper is part of the same release tree as the CGI and static bytes.
 [ -f "${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt/panel.sh" ] && \

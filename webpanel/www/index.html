@@ -62,10 +62,10 @@
           <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1.574803 1.574803 0 0 -0.148235" />
         </filter>
         <mask id="ow-logo-word-mask" maskUnits="userSpaceOnUse" mask-type="alpha" x="536" y="151" width="1242" height="270">
-          <image data-brand-source href="/assets/openwrt/logo.png" width="2508" height="627" filter="url(#ow-logo-word-extract)" />
+          <image data-brand-source href="/assets/openwrt/logo.svg" width="2508" height="627" filter="url(#ow-logo-word-extract)" />
         </mask>
         <mask id="ow-logo-accent-mask" maskUnits="userSpaceOnUse" mask-type="alpha" x="536" y="151" width="1242" height="270">
-          <image data-brand-source href="/assets/openwrt/logo.png" width="2508" height="627" filter="url(#ow-logo-accent-extract)" />
+          <image data-brand-source href="/assets/openwrt/logo.svg" width="2508" height="627" filter="url(#ow-logo-accent-extract)" />
         </mask>
       </defs>
       <rect id="brand-logo-ink" x="536" y="151" width="1242" height="270" fill="var(--ow-text-primary, var(--text, currentColor))" mask="url(#ow-logo-word-mask)" />
@@ -188,7 +188,7 @@
       .then(function (profile) {
         if (!profile) return;
         var name = label(profile.name), subtitle = label(profile.subtitle);
-        var logo = asset(profile.logo, "png"), favicon = asset(profile.favicon, "svg");
+        var logo = asset(profile.logo, "svg"), favicon = asset(profile.favicon, "svg");
         var theme = asset(profile.theme, "css");
         if (!name || !subtitle || !logo || !favicon || !theme) return;
         var brand = document.getElementById("panel-brand");

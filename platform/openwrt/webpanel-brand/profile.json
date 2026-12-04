@@ -1,7 +1,7 @@
 {
   "name": "z2ow",
   "subtitle": "OpenWrt edition",
-  "logo": "/assets/openwrt/logo.png",
+  "logo": "/assets/openwrt/logo.svg",
   "favicon": "/assets/openwrt/favicon.svg",
   "theme": "/assets/openwrt/theme.css"
 }

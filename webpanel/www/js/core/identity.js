@@ -28,7 +28,7 @@ export function applyBranding(status) {
 
   const name = _label(profile.name);
   const subtitle = _label(profile.subtitle);
-  const logo = _asset(profile.logo, "png");
+  const logo = _asset(profile.logo, "svg");
   const favicon = _asset(profile.favicon, "svg");
   const theme = _asset(profile.theme, "css");
   if (!name || !subtitle || !logo || !favicon || !theme) return false;

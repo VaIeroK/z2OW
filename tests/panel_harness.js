@@ -220,7 +220,7 @@ if (process.env.Z2K_TEST_RELEASE_STATE_ERROR === "1") {
 }
 if (BRAND_CASE === "openwrt") {
   statusFixture.brand = { name:"z2ow", subtitle:"OpenWrt edition",
-    logo:"/assets/openwrt/logo.png", favicon:"/assets/openwrt/favicon.svg",
+    logo:"/assets/openwrt/logo.svg", favicon:"/assets/openwrt/favicon.svg",
     theme:"/assets/openwrt/theme.css" };
 } else if (BRAND_CASE === "unsafe") {
   statusFixture.brand = { name:"z2ow", subtitle:"OpenWrt edition",
@@ -435,7 +435,7 @@ catch (e) { console.log("ЗАГРУЗКА УПАЛА: " + e.message); process.ex
     const mask = domById.get("brand-mask-icon");
     const theme = domById.get("brand-profile-theme");
     if (profile) {
-      expect(logoSvg && global.__z2kTestLogoSources.every(source => source.getAttribute("href") === "/assets/openwrt/logo.png"), "OpenWrt profile supplies both SVG masks from the local artwork");
+      expect(logoSvg && global.__z2kTestLogoSources.every(source => source.getAttribute("href") === "/assets/openwrt/logo.svg"), "OpenWrt profile supplies both SVG masks from the local artwork");
       expect(global.__z2kTestBrandClasses.has("brand-composite"), "OpenWrt profile selects its composite logo layout");
       expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1", "OpenWrt logo keeps the generic fallback image untouched");
       expect(wordmark && wordmark.textContent === "z2ow", "OpenWrt profile updates the HTML wordmark");
