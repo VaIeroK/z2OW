@@ -1033,6 +1033,11 @@ OUT="$(_mg "auth-state" /auth/state)"
 assert_eq "auth-state: required false" "false" "$(_jget "$OUT" 'd["required"]')"
 OUT="$(_mg "debug" /debug)"
 assert_eq "debug: enabled 0" "0" "$(_jget "$OUT" 'd["enabled"]')"
+cat > "$T/zapret2/z2k-diag.sh" <<'EOF_DIAG'
+#!/bin/sh
+printf '%s\n' 'Диагностика OpenWrt' '=== end of diag ==='
+EOF_DIAG
+chmod 0644 "$T/zapret2/z2k-diag.sh"
 OUT="$(_mg "diag" /diag)"
 assert_eq "diag: ok (контент честный)" "true" "$(_jget "$OUT" 'd["ok"]')"
 RAW="$(_cgi GET /diag/download)"

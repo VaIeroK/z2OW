@@ -94,7 +94,7 @@ z2k_ow_manifest_verify_signature "$T/traversal.json" "$T/UPDATES.json.sig" \
 python3 - "$T" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-base = "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + "/"
+base = "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + "/"
 arches = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
 records = {}
 for i, arch in enumerate(arches, 1):

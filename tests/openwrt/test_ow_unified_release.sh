@@ -289,7 +289,7 @@ printf 'keep user config\n' > "$SYS/etc/z2k/config"
 printf 'old apk-owned file\n' > "$SYS/usr/lib/z2k/legacy.txt"
 printf '#!/bin/sh\nexit 0\n' > "$SYS/usr/lib/z2k/z2k-stats-upload.sh"
 printf 'stats-upload=2026-10-05\n' > "$SYS/opt/zapret2/.z2k-scheduler-state"
-printf 'https://github.com/t0fox/z2ow/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2ow.list"
+printf 'https://github.com/t0fox/z2kOW/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2kow.list"
 printf 'https://feed.z2k.example.com/openwrt\n' > "$SYS/etc/apk/repositories.d/z2k.list"
 printf 'https://downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/base\n' > "$SYS/etc/apk/repositories.d/custom.list"
 printf 'https://feed.z2k.example.com/openwrt\nhttps://downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/packages\n' > "$SYS/etc/apk/repositories"
@@ -525,7 +525,7 @@ fi
 _decision="$(z2k_ow_release_decision "$T/UPDATES.json" "$SYS/etc/z2k/state/installed-release")"
 assert_eq "empty installed tag resyncs without reinstall loop" "resync $_CURRENT_TAG" "$_decision"
 z2k_ow_release_state_write "$SYS/etc/z2k/state/installed-release" "$T/UPDATES.json"
-if [ ! -e "$SYS/etc/apk/repositories.d/z2ow.list" ] \
+if [ ! -e "$SYS/etc/apk/repositories.d/z2kow.list" ] \
     && [ ! -e "$SYS/etc/apk/repositories.d/z2k.list" ] \
     && grep -q 'downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/base' "$SYS/etc/apk/repositories.d/custom.list" \
     && ! grep -q 'feed.z2k.example.com/openwrt' "$SYS/etc/apk/repositories" \
@@ -1182,7 +1182,7 @@ printf 'preserve config\n' > "$SYS/etc/z2k/config"
 printf 'old core tree\n' > "$SYS/usr/lib/z2k/legacy.txt"
 printf 'old core init\n' > "$SYS/etc/init.d/z2k"
 printf 'old panel init\n' > "$SYS/etc/init.d/z2k-webpanel"
-printf 'https://github.com/t0fox/z2ow/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2ow.list"
+printf 'https://github.com/t0fox/z2kOW/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2kow.list"
 printf 'https://feed.z2k.example.com/openwrt\n' > "$SYS/etc/apk/repositories.d/z2k.list"
 printf 'z2ow feed key\n' > "$SYS/usr/lib/z2k/share/z2k-feed.pem"
 printf 'z2ow feed key\n' > "$SYS/etc/apk/keys/z2k-feed.pem"
@@ -1199,7 +1199,7 @@ if [ "$_rc" -ne 0 ] && grep -qx 'p-86.2' "$SYS/etc/z2k/state/installed-release" 
     && grep -q 'old core init' "$SYS/etc/init.d/z2k" \
     && grep -q 'preserve config' "$SYS/etc/z2k/config" \
     && [ -s "$T/legacy-packages" ] \
-    && [ -e "$SYS/etc/apk/repositories.d/z2ow.list" ] \
+    && [ -e "$SYS/etc/apk/repositories.d/z2kow.list" ] \
     && printf '%s\n' "$_out" | grep -q 'архив релиза не содержит принадлежащий ему путь'; then
     _t_ok
 else
