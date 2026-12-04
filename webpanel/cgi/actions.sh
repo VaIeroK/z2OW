@@ -3313,9 +3313,9 @@ job_exit_code() {
 
 diag_run() {
     local diag="$ZAPRET2_DIR/z2k-diag.sh"
-    if [ ! -x "$diag" ]; then
-        echo "(z2k-diag.sh not installed — reinstall z2k to get it)"
-        return 0
+    if [ ! -r "$diag" ]; then
+        printf '%s\n' 'Диагностика недоступна: файл z2k-diag.sh отсутствует или не читается.'
+        return 1
     fi
     # $1 = "report" → полные хвосты логов, для отдачи файлом. Без аргумента —
     # компактная сводка, которую вставляют в сообщение целиком.
@@ -3334,7 +3334,7 @@ diag_run() {
 # строкой; его отсутствие означает обрыв даже там, где код возврата нулевой
 # (например, скрипт убили сигналом на середине пайпа).
 diag_is_complete() {
-    printf '%s' "$1" | grep -q '=== end of diag ===' 2>/dev/null
+    [ "$(printf '%s\n' "$1" | tail -n 1)" = '=== end of diag ===' ]
 }
 
 # --- обрыв на 16 КБ (проба линии и её итог) ---

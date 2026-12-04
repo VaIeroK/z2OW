@@ -1527,10 +1527,11 @@ case "$method $path" in
     # ---------- DIAG (Phase 3) ----------
     "GET /diag")
         diag_content=$(diag_run); diag_rc=$?
+        if [ "$diag_rc" = 0 ] && ! diag_is_complete "$diag_content"; then
+            diag_rc=1
+        fi
         json_header
-        # ok отражает КОД ВОЗВРАТА, а не факт того, что что-то напечаталось.
-        # Раньше здесь стояло безусловное true, и оборванный отчёт приходил в
-        # панель неотличимым от целого.
+        # Успех требует нулевого кода возврата и завершающей строки отчёта.
         if [ "$diag_rc" = "0" ]; then
             printf '{"ok":true,"diag":'
         else

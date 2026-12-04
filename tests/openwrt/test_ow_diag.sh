@@ -272,6 +272,24 @@ printf '%s\n' "$_diag_report" > "$T/diag-report.txt"
 assert_not_contains "отчёты OpenWrt не проверяют время ответа старого VPS" "$T/diag-report.txt" \
     'clock vs relay|203\.0\.113\.7|VPS ping|213\.176\.74\.63'
 
+(
+    ZAPRET2_DIR="$T/root"
+    . "$REPO/webpanel/cgi/actions.sh"
+    _diag_file="$T/root/z2k-diag.sh"
+    printf '#!/bin/sh\nprintf "%%s\\n" "Сводка" "=== end of diag ==="\n' > "$_diag_file"
+    chmod 0644 "$_diag_file"
+    _summary=$(diag_run report) && diag_is_complete "$_summary" \
+        && printf '%s\n' 'readable'
+    printf '\nprintf "%%s\\n" "Сбор отчёта прерван"\n' >> "$_diag_file"
+    _incomplete=$(diag_run report)
+    diag_is_complete "$_incomplete" || printf '%s\n' 'incomplete'
+    rm -f "$_diag_file"
+    diag_run >/dev/null || printf '%s\n' 'missing'
+) > "$T/diag-panel-cases.txt"
+assert_contains "панель читает отчёт без бита исполнения" "$T/diag-panel-cases.txt" 'readable'
+assert_contains "панель отклоняет отчёт с незавершающим маркером" "$T/diag-panel-cases.txt" 'incomplete'
+assert_contains "панель сообщает об отсутствующем скрипте" "$T/diag-panel-cases.txt" 'missing'
+
 # fw4 recovery messages stay in logread's finite system ring buffer and only
 # the newest twenty matching lines enter a detailed firewall report.
 cat > "$T/bin/logread" <<'EOF'

@@ -18,6 +18,14 @@ case "$_command" in
         ;;
     update|u) shift; exec "${Z2K_UPDATE_BIN:-/usr/lib/z2k/platform/openwrt/update.sh}" apply "$@" ;;
     check) shift; exec "${Z2K_UPDATE_BIN:-/usr/lib/z2k/platform/openwrt/update.sh}" check "$@" ;;
+    diag)
+        shift
+        Z2K_ROOT="${Z2K_ROOT:-/usr/lib/z2k}"
+        export Z2K_ROOT
+        . "$Z2K_ROOT/platform/openwrt/paths.sh"
+        . "$Z2K_ROOT/platform/openwrt/env.sh"
+        exec /bin/sh "$Z2K_ROOT/z2k-diag.sh" "$@"
+        ;;
     tiktok)
         shift
         _root="${Z2K_ROOT:-/usr/lib/z2k}"
@@ -69,7 +77,7 @@ case "$_command" in
         [ "$#" -eq 1 ] || { echo "Использование: z2ow restart" >&2; exit 2; }
         exec "${Z2K_INIT:-/etc/init.d/z2k}" restart
         ;;
-    status|s)
+    status|s|version|v)
         _state="${Z2K_OW_INSTALLED_RELEASE_FILE:-/etc/z2k/state/installed-release}"
         _state_lib="${Z2K_RELEASE_STATE_LIB:-${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt/release_state.sh}"
         . "$_state_lib" || { echo "z2ow: не найден файл чтения состояния выпуска: $_state_lib" >&2; exit 1; }
@@ -78,6 +86,7 @@ case "$_command" in
             exit 1
         }
         _tag=$(printf '%s\n' "$_record" | sed -n 's/^tag=//p' | head -1)
+        case "$_command" in version|v) printf '%s\n' "$_tag"; exit 0 ;; esac
         _seq=$(printf '%s\n' "$_record" | sed -n 's/^seq=//p' | head -1)
         printf 'installed_release=%s\n' "${_tag:-none}"
         printf 'installed_seq=%s\n' "$_seq"
@@ -86,7 +95,7 @@ case "$_command" in
         fi
         ;;
     help|-h|--help)
-        printf '%s\n' 'z2ow: install <тег> | reinstall | check | update | uninstall | status | restart | tiktok <status|check|enable|disable> | blocked-monitor <start|stop|status|tail>'
+        printf '%s\n' 'z2ow: install <тег> | reinstall | check | update | uninstall | status | version | diag [--short|--json|--report] | restart | tiktok <status|check|enable|disable> | blocked-monitor <start|stop|status|tail>'
         ;;
     *) echo "z2ow: неизвестная команда: $_command" >&2; exit 2 ;;
 esac

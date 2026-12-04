@@ -816,6 +816,7 @@ print_netpath() {
 }
 
 case "$1" in
+    lan-ip) ubus call network.interface.lan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' ;;
     health) print_health ;;
     service) print_service ;;
     firewall) print_firewall ;;

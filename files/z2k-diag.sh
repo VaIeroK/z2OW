@@ -163,6 +163,13 @@ get_entware_arch() {
 # ни от политики маршрутизации.
 get_lan_ip() {
     local wan ip
+    if z2k_diag_hook; then
+        ip=$("$Z2K_DIAG_HOOK" lan-ip 2>/dev/null) || ip=
+        if [ -n "$ip" ]; then
+            printf '%s' "$ip"
+            return 0
+        fi
+    fi
     wan=$(ip route get 1.1.1.1 2>/dev/null \
           | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i+1); exit }}')
     [ -n "$wan" ] || wan=$(awk '$2 == "00000000" {print $1; exit}' /proc/net/route 2>/dev/null)
@@ -1833,7 +1840,7 @@ print_dns_check_snapshot() {
         printf 'dns check         : не запускался (панель → Диагностика → проверка DNS)\n'
         return 0
     fi
-    local _ts _age _agestr _n _w _sp _si _cur
+    local _ts _age _agestr _n _w _sp _si _mi _un _hi _cur
     _ts=$(sed -n 's/.*"ts":\([0-9]*\).*/\1/p' "$_snap" | head -1)
     if [ -n "$_ts" ]; then
         _age=$(( $(date +%s) - _ts ))
@@ -1866,10 +1873,12 @@ print_dns_check_snapshot() {
         spoof) _cur="резолвер роутера подменяет ответы" ;;
         works) _cur="резолвер роутера честен" ;;
         silent) _cur="резолвер роутера не ответил" ;;
+        mismatch) _cur="ответы резолвера роутера расходятся с проверенными ответами" ;;
+        hijack) _cur="запросы к резолверу роутера перехватываются" ;;
         *) _cur="резолвер роутера не проверялся" ;;
     esac
-    printf 'dns check         : снимок %s — серверов %s: честно %s, подмена %s, молчат %s; %s' \
-        "$_agestr" "$_n" "$_w" "$_sp" "$_si" "$_cur"
+    printf 'dns check         : снимок %s — серверов %s: честно %s, подмена %s, молчат %s, расхождение %s, перехват %s, неизвестно %s. %s' \
+        "$_agestr" "$_n" "$_w" "$_sp" "$_si" "$_mi" "$_hi" "$_un" "$_cur"
     if [ "$_age" -gt 172800 ]; then printf ' — СНИМОК УСТАРЕЛ, перезапустите проверку в панели'
     elif [ "$_si" -gt 0 ] && [ "$_si" = "$_n" ]; then printf ' — молчат все разом: в тот момент у роутера не было связи, это не про серверы'
     fi
