@@ -1358,6 +1358,14 @@ download_init_script() {
         die "Ошибка загрузки files/lua/z2k-quic-silence.lua"
     fi
 
+    url="${GITHUB_RAW}/files/lua/z2k-quic-reject.lua"
+    output="${lua_dir}/z2k-quic-reject.lua"
+    if z2k_fetch "$url" "$output"; then
+        print_success "Загружено: files/lua/z2k-quic-reject.lua"
+    else
+        die "Ошибка загрузки files/lua/z2k-quic-reject.lua"
+    fi
+
     # Этот opt-in модуль запускает отдельную IPv4-проверку ответа Googlevideo.
     url="${GITHUB_RAW}/files/lua/z2k-preflight.lua"
     output="${lua_dir}/z2k-preflight.lua"
