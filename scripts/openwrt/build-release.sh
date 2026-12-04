@@ -224,6 +224,6 @@ if [ "$_legacy_rootfs" -eq 1 ]; then
     python3 "$ROOT/scripts/openwrt/controlled_release.py" attach \
         --manifest "$OUT/UPDATES.json" \
         --artifact "$OUT/openwrt-rootfs.tar.gz" \
-        --url "https://github.com/t0fox/z2kOW/releases/download/openwrt-$_source_sha/openwrt-rootfs.tar.gz"
+        --url "https://github.com/t0fox/z2ow/releases/download/openwrt-$_source_sha/openwrt-rootfs.tar.gz"
 fi
 printf 'candidates: %s/openwrt-rootfs-<arch>.tar.gz\nmanifest: %s/UPDATES.json (unsigned; do not publish until trusted signing)\n' "$OUT" "$OUT"

@@ -223,7 +223,7 @@ jobs:
               artifact = m["artifact"]
               assert set(artifact) == {"filename", "url", "sha256", "size_bytes"}
               assert artifact["filename"] == "openwrt-rootfs.tar.gz"
-              assert re.fullmatch(r"https://github\.com/t0fox/z2kOW/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz", artifact["url"])
+              assert re.fullmatch(r"https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz", artifact["url"])
               assert re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
               assert isinstance(artifact["size_bytes"], int) and artifact["size_bytes"] > 0
           else:
@@ -234,7 +234,7 @@ jobs:
                   filename = f"openwrt-rootfs-{arch}.tar.gz"
                   assert set(artifact) == {"filename", "url", "sha256", "size_bytes", "unpacked_size_bytes"}
                   assert artifact["filename"] == filename
-                  match = re.fullmatch(rf"https://github\.com/t0fox/z2kOW/releases/download/(openwrt-[0-9a-f]{{40}})/{re.escape(filename)}", artifact["url"])
+                  match = re.fullmatch(rf"https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/(openwrt-[0-9a-f]{{40}})/{re.escape(filename)}", artifact["url"])
                   assert match
                   release_tags.add(match.group(1))
                   assert re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
@@ -245,7 +245,7 @@ jobs:
                   artifact = m["artifact"]
                   assert set(artifact) == {"filename", "url", "sha256", "size_bytes"}
                   assert artifact["filename"] == "openwrt-rootfs.tar.gz"
-                  assert re.fullmatch(r"https://github\.com/t0fox/z2kOW/releases/download/openwrt-[0-9a-f]{40}/openwrt-rootfs\.tar\.gz", artifact["url"])
+                  assert re.fullmatch(r"https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/openwrt-[0-9a-f]{40}/openwrt-rootfs\.tar\.gz", artifact["url"])
                   assert re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
                   assert isinstance(artifact["size_bytes"], int) and artifact["size_bytes"] > 0
           assert not {"adapter", "payload", "bundle", "components", "package_versions", "openwrt_release_artifact"} & set(m)

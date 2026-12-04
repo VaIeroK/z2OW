@@ -465,6 +465,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_unsigned_candidate_builder_binds_artifact_url_to_source_commit(self) -> None:
         workflow = (ROOT / ".github/workflows/release-openwrt.yml").read_text(encoding="utf-8")
         self.assertIn("--source-sha", workflow)
+        # GitHub передаёт t0fox/z2OW, а манифест использует каноническое имя z2ow.
+        self.assertIn("{repository.lower()}/releases/download/openwrt-{source_sha}/", workflow)
+        publisher = (ROOT / "scripts/openwrt/publish_release.sh").read_text(encoding="utf-8")
+        self.assertIn('[[ "${REPOSITORY,,}" == "t0fox/z2ow" ]]', publisher)
 
     def test_public_artifact_verification_keeps_the_canonical_filename(self) -> None:
         publisher = (ROOT / "scripts/openwrt/publish_release.sh").read_text(encoding="utf-8")

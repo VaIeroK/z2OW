@@ -469,7 +469,7 @@ jobs:
               raise SystemExit("candidate manifest does not contain all seven architecture records")
           for arch, record in manifest["artifacts"].items():
               filename = f"openwrt-rootfs-{arch}.tar.gz"
-              url = f"https://github.com/{repository}/releases/download/openwrt-{source_sha}/{filename}"
+              url = f"https://github.com/{repository.lower()}/releases/download/openwrt-{source_sha}/{filename}"
               if record.get("filename") != filename or record.get("url") != url:
                   raise SystemExit(f"candidate artifact URL is not bound to the exact source commit: {arch}")
           PY
@@ -836,11 +836,11 @@ jobs:
               raise SystemExit("candidate manifest fallback differs from its checked production-baseline decision")
           for arch, record in manifest["artifacts"].items():
               filename = f"openwrt-rootfs-{arch}.tar.gz"
-              expected_url = f"https://github.com/{repository}/releases/download/openwrt-{source_sha}/{filename}"
+              expected_url = f"https://github.com/{repository.lower()}/releases/download/openwrt-{source_sha}/{filename}"
               if record.get("filename") != filename or record.get("url") != expected_url:
                   raise SystemExit(f"candidate artifact URL is not bound to its exact source commit: {arch}")
           if include_legacy == "true":
-              expected_url = f"https://github.com/{repository}/releases/download/openwrt-{source_sha}/openwrt-rootfs.tar.gz"
+              expected_url = f"https://github.com/{repository.lower()}/releases/download/openwrt-{source_sha}/openwrt-rootfs.tar.gz"
               if manifest.get("artifact", {}).get("url") != expected_url:
                   raise SystemExit("candidate legacy fallback URL is not bound to its exact source commit")
           PY

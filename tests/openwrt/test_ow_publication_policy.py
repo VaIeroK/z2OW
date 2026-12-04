@@ -366,7 +366,7 @@ class PublicationPolicyTests(unittest.TestCase):
         manifest["artifacts"] = {
             arch: {
                 "filename": f"openwrt-rootfs-{arch}.tar.gz",
-                "url": f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs-{arch}.tar.gz",
+                "url": f"https://github.com/t0fox/z2ow/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs-{arch}.tar.gz",
                 "sha256": "f" * 64,
                 "size_bytes": 123,
                 "unpacked_size_bytes": 456,

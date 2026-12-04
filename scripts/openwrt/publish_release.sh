@@ -19,7 +19,7 @@ SIGNATURE="$CANDIDATE/UPDATES.json.sig"
 TECHNICAL_NOTES="$CANDIDATE/technical-release-notes.md"
 PRODUCT_NOTES="$CANDIDATE/product-release-notes.md"
 
-[[ "$REPOSITORY" == "t0fox/z2ow" ]]
+[[ "${REPOSITORY,,}" == "t0fox/z2ow" ]]
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$TECHNICAL_TAG" == "openwrt-$SOURCE_SHA" ]]
 [[ "$OPERATION" == "hotfix" || "$OPERATION" == "upstream-release" ]]

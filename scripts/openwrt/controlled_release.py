@@ -18,7 +18,8 @@ TAG_RE = re.compile(r"(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*)\Z")
 ARTIFACT_NAME = "openwrt-rootfs.tar.gz"
 ARCHITECTURES = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
 ARCHIVE_NAME_TEMPLATE = "openwrt-rootfs-{arch}.tar.gz"
-RELEASE_BASE = "https://github.com/t0fox/z2kOW/releases/download"
+RELEASE_BASE = "https://github.com/t0fox/z2ow/releases/download"
+LEGACY_RELEASE_BASE = "https://github.com/t0fox/z2kOW/releases/download"
 TECHNICAL_RELEASE_TAG_RE = re.compile(r"openwrt-[0-9a-f]{40}\Z")
 UPSTREAM_REPOSITORY = "necronicle/z2k"
 UPSTREAM_BRANCH = "z2k-enhanced"
@@ -90,6 +91,18 @@ def _release_url(source_sha: str, filename: str) -> str:
     return f"{RELEASE_BASE}/openwrt-{source_sha}/{filename}"
 
 
+def _technical_release_tag(url: object, filename: str) -> str | None:
+    suffix = f"/{filename}"
+    if not isinstance(url, str) or not url.endswith(suffix):
+        return None
+    for base in (RELEASE_BASE, LEGACY_RELEASE_BASE):
+        prefix = f"{base}/"
+        if url.startswith(prefix):
+            tag = url[len(prefix) : -len(suffix)]
+            return tag if TECHNICAL_RELEASE_TAG_RE.fullmatch(tag) else None
+    return None
+
+
 def artifact_record(path: Path, filename: str, url: str, *, per_arch: bool) -> dict[str, object]:
     path = Path(path)
     if not path.is_file() or path.name != filename:
@@ -125,13 +138,9 @@ def validate_architecture_assets(
         if record.get("filename") != filename:
             raise ValueError(f"artifact filename for {arch} is not canonical")
         url = record.get("url")
-        prefix = f"{RELEASE_BASE}/"
-        suffix = f"/{filename}"
-        if not isinstance(url, str) or not url.startswith(prefix) or not url.endswith(suffix):
+        release_tag = _technical_release_tag(url, filename)
+        if not isinstance(url, str) or release_tag is None:
             raise ValueError(f"artifact URL for {arch} is not a controlled immutable release URL")
-        release_tag = url[len(prefix):-len(suffix)]
-        if not TECHNICAL_RELEASE_TAG_RE.fullmatch(release_tag) or url != f"{prefix}{release_tag}{suffix}":
-            raise ValueError(f"artifact URL for {arch} is not canonical")
         if source_sha is not None and release_tag != f"openwrt-{source_sha}":
             raise ValueError(f"artifact URL for {arch} is not bound to its exact source commit")
         seen_release_tags.add(release_tag)
@@ -154,10 +163,8 @@ def validate_architecture_assets(
         if not isinstance(legacy, dict) or set(legacy) != {"filename", "url", "sha256", "size_bytes"}:
             raise ValueError("legacy fallback artifact record is malformed")
         legacy_url = legacy.get("url")
-        if not isinstance(legacy_url, str) or not legacy_url.endswith(f"/{ARTIFACT_NAME}"):
-            raise ValueError("legacy fallback URL is malformed")
-        legacy_tag = legacy_url[:-len(f"/{ARTIFACT_NAME}")].rsplit("/", 1)[-1]
-        if not TECHNICAL_RELEASE_TAG_RE.fullmatch(legacy_tag) or legacy_url != f"{RELEASE_BASE}/{legacy_tag}/{ARTIFACT_NAME}":
+        legacy_tag = _technical_release_tag(legacy_url, ARTIFACT_NAME)
+        if not isinstance(legacy_url, str) or legacy_tag is None:
             raise ValueError("legacy fallback URL is not canonical")
         if source_sha is not None and legacy_tag != f"openwrt-{source_sha}":
             raise ValueError("legacy fallback URL is not bound to its exact source commit")
@@ -439,22 +446,14 @@ def attach_rootfs_artifact(
     _validate_controlled_manifest(manifest)
     if not isinstance(url, str):
         raise ValueError("a technical release URL is required when attaching the artifact")
-    expected_prefix = f"{RELEASE_BASE}/"
-    suffix = f"/{ARTIFACT_NAME}"
-    if not url.startswith(expected_prefix) or not url.endswith(suffix):
-        raise ValueError("artifact URL must point to a controlled immutable OpenWrt release")
-    release_tag = url[len(expected_prefix) : -len(suffix)]
-    if not TECHNICAL_RELEASE_TAG_RE.fullmatch(release_tag):
-        raise ValueError("artifact URL must point to a controlled immutable OpenWrt release")
-    expected_url = f"{expected_prefix}{release_tag}{suffix}"
-    if url != expected_url:
+    if _technical_release_tag(url, ARTIFACT_NAME) is None:
         raise ValueError("artifact URL must point to a controlled immutable OpenWrt release")
     artifact = Path(artifact)
     if not artifact.is_file() or artifact.name != ARTIFACT_NAME:
         raise ValueError(f"artifact must be an existing {ARTIFACT_NAME} file")
     record = {
         "filename": ARTIFACT_NAME,
-        "url": expected_url,
+        "url": url,
         "sha256": sha256(artifact),
         "size_bytes": artifact.stat().st_size,
     }

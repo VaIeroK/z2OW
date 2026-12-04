@@ -16,7 +16,10 @@ from typing import Any
 PRODUCT_TAG_RE = re.compile(r"(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*)\Z")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 TECHNICAL_TAG_RE = re.compile(r"openwrt-([0-9a-f]{40})\Z")
-RELEASE_BASE = "https://github.com/t0fox/z2kOW/releases/download"
+RELEASE_BASES = (
+    "https://github.com/t0fox/z2ow/releases/download/",
+    "https://github.com/t0fox/z2kOW/releases/download/",
+)
 ARTIFACT_NAME = "openwrt-rootfs.tar.gz"
 UPSTREAM_BRANCH = "z2k-enhanced"
 ARCHITECTURES = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
@@ -111,8 +114,10 @@ def previous_payload_source_sha(manifest: dict[str, Any]) -> str:
         selected = manifest.get("artifact")
         suffix = f"/{ARTIFACT_NAME}"
     url = selected.get("url") if isinstance(selected, dict) else None
-    prefix = f"{RELEASE_BASE}/"
-    if not isinstance(url, str) or not url.startswith(prefix) or not url.endswith(suffix):
+    if not isinstance(url, str) or not url.endswith(suffix):
+        raise ValueError("production artifact URL is not a controlled OpenWrt technical release")
+    prefix = next((base for base in RELEASE_BASES if url.startswith(base)), "")
+    if not prefix:
         raise ValueError("production artifact URL is not a controlled OpenWrt technical release")
     tag = url[len(prefix) : -len(suffix)]
     match = TECHNICAL_TAG_RE.fullmatch(tag)
