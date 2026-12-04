@@ -54,9 +54,9 @@ if code | grep -qiE 'nft[[:space:]]+(add|insert|replace|delete)[[:space:]].*(acc
 else
     _t_ok
 fi
-assert_contains "Rust observer logs DNS responses only" \
+assert_contains "наблюдатель Rust принимает только ответы DNS в LAN" \
     "$REPO/platform/openwrt/warp-controller/src/nft.rs" \
-    'th sport 53 counter log group'
+    'oifname \"{device}\" meta l4proto {{ tcp, udp }} th sport 53 counter {verdict}'
 
 # 3. своих offload-правил нет (делегировано zapret2 через FLOWOFFLOAD конфига).
 # FLOWOFFLOAD= и `nft list ... flowtable` в адаптере могут только сохранять

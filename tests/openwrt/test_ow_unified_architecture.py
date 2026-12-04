@@ -72,7 +72,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         self.assertEqual(artifact["filename"], "openwrt-rootfs.tar.gz")
         self.assertRegex(
             artifact["url"],
-            r"^https://github\.com/t0fox/z2ow/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
+            r"^https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
         )
         self.assertRegex(artifact["sha256"], r"^[0-9a-f]{64}$")
         self.assertIsInstance(artifact["size_bytes"], int)

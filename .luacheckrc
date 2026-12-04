@@ -57,7 +57,7 @@ globals = {
     "autostate",
     "b_debug",
     -- Состояние проверки Googlevideo хранится между вызовами десинк-функции.
-    "z2k_pf_flows", "z2k_preflight",
+    "z2k_pf_flows", "z2k_preflight", "z2k_preflight_syn_timer",
 }
 
 read_globals = {

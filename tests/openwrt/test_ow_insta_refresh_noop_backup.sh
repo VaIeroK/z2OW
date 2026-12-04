@@ -71,7 +71,9 @@ cat > "$T/bin/dnsmasq-init" <<'STUB'
 STUB
 chmod 0755 "$T/bin/curl" "$T/bin/jsonfilter" "$T/bin/uci" "$T/bin/dnsmasq-init"
 
-HOSTS='instagram.com www.instagram.com graph.instagram.com api.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com web.whatsapp.com www.whatsapp.com scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com'
+# Проверка изолирует транзакцию dnsmasq. TLS-пробы проверяет отдельный тест.
+export Z2K_IP_PROBE=0
+HOSTS='instagram.com www.instagram.com graph.instagram.com api.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com static.xx.fbcdn.net scontent.xx.fbcdn.net web.whatsapp.com www.whatsapp.com scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com'
 for host in $HOSTS; do printf '57.144.245.32 %s\n' "$host"; done > "$T/state/insta-hosts"
 cp "$T/state/insta-hosts" "$T/state/before"
 : > "$T/config"

@@ -23,7 +23,7 @@ assert artifact["filename"] == "openwrt-rootfs.tar.gz"
 # The payload is published under its immutable source-commit tag; the product
 # version remains the separate `current` field in the controlled manifest.
 assert re.fullmatch(
-    r"https://github\.com/t0fox/z2ow/releases/download/openwrt-[0-9a-f]{40}/openwrt-rootfs\.tar\.gz",
+    r"https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/openwrt-[0-9a-f]{40}/openwrt-rootfs\.tar\.gz",
     artifact["url"],
 )
 assert re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])

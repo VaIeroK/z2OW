@@ -61,7 +61,8 @@ while IFS= read -r _f; do
 done <"$T/luainits"
 # fork: lib+antidpi безусловно (как S99), auto — только при наличии файла
 assert_eq "fork lua-init: lib+antidpi" "2" "$_fork"
-assert_eq "z2k lua-init: все 9" "9" "$_z2k"
+assert_eq "z2k lua-init: все 10" "10" "$_z2k"
+assert_contains "z2k lua-init: быстрый отказ QUIC" "$T/luainits" 'z2k-quic-reject.lua'
 [ -z "$_miss" ] && _t_ok || _t_bad "lua-init в никуда:$_miss"
 
 _t_done

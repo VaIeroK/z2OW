@@ -51,6 +51,7 @@ files/lua/z2k-modern-core.lua|COMMON|./usr/lib/z2k/lua/z2k-modern-core.lua|-rw-r
 files/lua/z2k-nfqws1-compat.lua|COMMON|./usr/lib/z2k/lua/z2k-nfqws1-compat.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-nfqws1-compat|-
 files/lua/z2k-preflight.lua|COMMON|./usr/lib/z2k/lua/z2k-preflight.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-preflight|-
 files/lua/z2k-quic-silence.lua|COMMON|./usr/lib/z2k/lua/z2k-quic-silence.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-quic-silence|-
+files/lua/z2k-quic-reject.lua|COMMON|./usr/lib/z2k/lua/z2k-quic-reject.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-quic-reject|-
 files/lua/z2k-range-rand.lua|COMMON|./usr/lib/z2k/lua/z2k-range-rand.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-range-rand|-
 files/lua/z2k-state-persist.lua|COMMON|./usr/lib/z2k/lua/z2k-state-persist.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-state-persist|-
 files/lua/z2k-tcp16.lua|COMMON|./usr/lib/z2k/lua/z2k-tcp16.lua|-rw-r--r--|platform/openwrt/optbase.sh|z2k-tcp16|-

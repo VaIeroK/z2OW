@@ -239,7 +239,10 @@ fn transparent_init_preserves_dynamic_dc_and_rejects_random_data() {
 #[test]
 fn transparent_mode_uses_the_configured_port_policy() {
     let configured = [58321, 60001];
-    assert!(z2ow_tg_transparent::transparent::supports_destination_port(58321, &configured));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(
+        58321,
+        &configured
+    ));
     assert!(!z2ow_tg_transparent::transparent::supports_destination_port(80, &configured));
     assert!(!z2ow_tg_transparent::transparent::supports_destination_port(60002, &configured));
 }
@@ -287,8 +290,14 @@ fn transparent_mode_preserves_original_port_for_tcp_fallback() {
 #[test]
 fn transparent_policy_never_accepts_tcp_80_even_if_legacy_cli_configures_it() {
     assert!(!z2ow_tg_transparent::transparent::supports_destination_port(80, &[80, 443, 5222]));
-    assert!(z2ow_tg_transparent::transparent::supports_destination_port(443, &[80, 443, 5222]));
-    assert!(z2ow_tg_transparent::transparent::supports_destination_port(5222, &[80, 443, 5222]));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(
+        443,
+        &[80, 443, 5222]
+    ));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(
+        5222,
+        &[80, 443, 5222]
+    ));
 }
 
 #[test]

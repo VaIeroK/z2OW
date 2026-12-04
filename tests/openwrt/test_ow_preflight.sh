@@ -44,8 +44,10 @@ assert_contains "NAT помечен владельцем OpenWrt" "$NFT_BATCH" \
 NFT_HAS_CHAIN=1; NFT_HAS_TABLE=1; export NFT_HAS_CHAIN NFT_HAS_TABLE
 : > "$NFT_CALLS"; rm -f "$NFT_BATCH"
 z2k_ow_preflight_apply && _t_ok || _t_bad "обновление существующей таблицы"
-assert_contains "повторная настройка атомарно очищает только свою цепь" "$NFT_BATCH" \
-    'flush chain inet z2k_preflight postrouting'
+assert_contains "повторная настройка атомарно заменяет только свою таблицу" "$NFT_BATCH" \
+    'delete table inet z2k_preflight'
+assert_contains "при замене восстанавливается входное ограничение MSS" "$NFT_BATCH" \
+    'inbound HTTPS MSS'
 assert_not_contains "повторная настройка не создаёт чужую цепь" "$NFT_BATCH" 'add chain inet fw4'
 
 DESYNC_MARK='0x40000000; add rule inet fw4 input accept'
