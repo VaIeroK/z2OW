@@ -127,8 +127,10 @@ z2k_ow_bootstrap_arch() {
     local _source="${DISTRIB_ARCH:-$(uname -m 2>/dev/null)}" _lower
     _lower="$(printf '%s' "$_source" | tr 'A-Z' 'a-z')"
     case "$_lower" in
-        *aarch64*|*arm64*|*cortex-a53*|*cortex-a72*|*cortex-a76*) printf '%s\n' arm64 ;;
-        *armv5*|*armv6*|*armv7*|*arm_xscale*|*arm_arm926ej-s*|*cortex-a*) printf '%s\n' arm ;;
+        *aarch64*|*arm64*) printf '%s\n' arm64 ;;
+        arm*|*armv5*|*armv6*|*armv7*) printf '%s\n' arm ;;
+        *cortex-a53*|*cortex-a72*|*cortex-a76*) printf '%s\n' arm64 ;;
+        *cortex-a*) printf '%s\n' arm ;;
         *x86_64*|*amd64*) printf '%s\n' x86_64 ;;
         *i386*|*i686*|*x86*|*pentium*) printf '%s\n' x86 ;;
         *mips64el*|*mips64le*) return 1 ;;
@@ -140,8 +142,8 @@ z2k_ow_bootstrap_arch() {
     esac
 }
 
-die() { printf 'установщик z2kOW: %s\n' "$*" >&2; exit 1; }
-progress() { printf 'установщик z2kOW: %s\n' "$*" >&2; }
+die() { printf 'установщик z2ow: %s\n' "$*" >&2; exit 1; }
+progress() { printf 'установщик z2ow: %s\n' "$*" >&2; }
 progress "проверяю совместимость OpenWrt и доступную память"
 [ "$(id -u 2>/dev/null || echo 1)" = 0 ] || die "запустите установщик от имени суперпользователя"
 OPENWRT_RELEASE_FILE="${Z2K_OPENWRT_RELEASE_FILE:-/etc/openwrt_release}"
@@ -178,7 +180,7 @@ if [ "$_mem_available_kb" -lt 8192 ]; then
 fi
 command -v apk >/dev/null 2>&1 || die "нужен OpenWrt с apk для системных зависимостей"
 
-BASE="https://raw.githubusercontent.com/t0fox/z2kOW/main"
+BASE="https://raw.githubusercontent.com/t0fox/z2ow/main"
 # Здесь закреплены отпечатки доверенных ключей выпуска. При ротации сохраняйте
 # старые отпечатки: уже опубликованный релиз должен добавить следующий открытый
 # ключ в список доверенных ключей до того, как им подпишут новый релиз.
@@ -229,7 +231,7 @@ download_verified_artifact() {
     _download_tmp="${_destination}.download.$$"
     _download_sources="$_source_url"
     case "$_source_url" in
-        https://github.com/t0fox/z2kOW/releases/download/*)
+        https://github.com/t0fox/z2ow/releases/download/*|https://github.com/t0fox/z2kOW/releases/download/*)
             _download_sources="$_download_sources https://ghproxy.net/$_source_url https://gh-proxy.com/$_source_url ${Z2K_OW_RELEASE_MIRRORS:-}"
             ;;
     esac
@@ -270,7 +272,7 @@ download_verified_artifact() {
 
 # Служебные файлы и временная копия установочного кода остаются во временном
 # каталоге. Сжатый архив будет записан в существующий каталог транзакции ниже.
-TMP="${Z2K_OW_BOOTSTRAP_TMP:-${TMPDIR:-/tmp}}/z2kow-bootstrap.$$"
+TMP="${Z2K_OW_BOOTSTRAP_TMP:-${TMPDIR:-/tmp}}/z2ow-bootstrap.$$"
 (umask 077 && mkdir "$TMP") || die "не удалось создать временный каталог"
 _install_work="${Z2K_OW_INSTALL_WORK:-}"
 if [ -z "$_install_work" ]; then
@@ -305,9 +307,9 @@ fetch_verified_manifest() {
     # Предпочитать независимый CDN по умолчанию: DNS raw-origin в тестовой сети задерживался.
     # Явно заданный приёмочный источник сохраняет свой приоритет.
     if [ "${_acceptance_source:-0}" = 1 ]; then
-        _manifest_bases="$BASE https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main"
+        _manifest_bases="$BASE https://cdn.jsdelivr.net/gh/t0fox/z2ow@main"
     else
-        _manifest_bases="https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main $BASE"
+        _manifest_bases="https://cdn.jsdelivr.net/gh/t0fox/z2ow@main $BASE"
     fi
     for _manifest_base in $_manifest_bases; do
         _candidate_manifest="$TMP/UPDATES.candidate.json"
@@ -412,7 +414,7 @@ if [ "$_acceptance_source" = 1 ]; then
         || die "проверенный UPDATES.json содержит неверный URL архива"
 else
     [ "$_filename" = "$_expected_filename" ] \
-        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/t0fox/z2kOW/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
+        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/t0fox/(z2ow|z2kOW)/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
         || die "проверенный UPDATES.json содержит неверный URL архива"
 fi
 printf '%s' "$_sha" | grep -Eq '^[0-9a-f]{64}$' \
@@ -536,7 +538,7 @@ awk '
             path ~ /^usr\/lib\/z2k\/platform\/openwrt\/.+\.sh$/ ||
             path == "usr/lib/z2k/platform/openwrt/owned-paths.txt" ||
             path == "usr/lib/z2k/platform/openwrt/tg-rust-targets.tsv" ||
-            path == "usr/sbin/install_release" || path == "usr/bin/z2kow"
+            path == "usr/sbin/install_release" || path == "usr/bin/z2ow" || path == "usr/bin/z2kow"
         if (safe && engine) print path
     }
 ' "$_archive_members" > "$_engine_files" || die "не удалось определить файлы установочного движка"
@@ -553,10 +555,12 @@ for _required in \
     usr/lib/z2k/platform/openwrt/arch.sh \
     usr/lib/z2k/platform/openwrt/tg-rust-targets.tsv \
     usr/lib/z2k/platform/openwrt/owned-paths.txt \
-    usr/sbin/install_release usr/bin/z2kow; do
+    usr/sbin/install_release; do
     grep -qx "$_required" "$_engine_files" \
         || die "подписанный архив не содержит обязательный файл установочного кода: $_required"
 done
+grep -Eqx 'usr/bin/(z2ow|z2kow)' "$_engine_files" \
+    || die "подписанный архив не содержит команды управления z2ow"
 _budget_used=$(awk -v members="$_archive_members" -v details="$_archive_details" \
     -v engine_files="$_engine_files" -v detail_path="$_archive_details" '
     BEGIN {
@@ -611,7 +615,7 @@ progress "передаю проверенный выпуск общей проц
 cat <<'NOTICE'
 
 ВАЖНО ДЛЯ WINDOWS
-Если через z2kOW будут работать Windows-клиенты, включите TCP timestamps
+Если через z2ow будут работать Windows-клиенты, включите TCP timestamps
 в командной строке от имени администратора:
 
   netsh interface tcp set global timestamps=enabled

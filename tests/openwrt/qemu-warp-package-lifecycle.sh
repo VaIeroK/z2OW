@@ -34,11 +34,11 @@ wget -q "$BASE/install.sh" -O "$T/install.sh"
 
 export Z2KOW_TRUST_KEY="$T/acceptance.pub"
 if [ "${SKIP_INITIAL_INSTALL:-0}" = 1 ]; then
-    test -x /usr/bin/z2kow
+    test -x /usr/bin/z2ow
 else
     export Z2KOW_MANIFEST_URL="$BASE/UPDATES.json"
     sh "$T/install.sh"
-    test -x /usr/bin/z2kow
+    test -x /usr/bin/z2ow
     test -x "$CONTROLLER"
     test -x /usr/lib/z2k/platform/openwrt/warp-ready-event.sh
     grep -qx GAME_WARP_ENABLED=0 /etc/z2k/config
@@ -211,7 +211,7 @@ if grep -Fq 'mutation lock busy' "$T/uninstall.log"; then
     fi
     _UNINSTALL_PID=
     _retry_uninstall=1
-    [ -d /usr/lib/z2k ] && [ -x /usr/bin/z2kow ] || {
+    [ -d /usr/lib/z2k ] && [ -x /usr/bin/z2ow ] || {
         echo 'Отказ uninstall удалил часть payload' >&2
         exit 1
     }
@@ -246,7 +246,7 @@ if [ "$_retry_uninstall" = 1 ]; then
         exit 1
     fi
 fi
-for path in /usr/lib/z2k /usr/bin/z2kow /usr/sbin/install_release \
+for path in /usr/lib/z2k /usr/bin/z2ow /usr/sbin/install_release \
     /etc/init.d/z2k /etc/init.d/z2k-warp /etc/init.d/z2k-webpanel; do
     [ ! -e "$path" ] && [ ! -L "$path" ]
 done

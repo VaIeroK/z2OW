@@ -353,6 +353,77 @@ export function renderCredits() {
           Спасибо, Александр, за поддержку разработки и проверки релизов z2k.
         </p>
       </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">zelenewruan</div>
+        <p class="desc">
+          Спасибо, zelenewruan. В твоём нике нашёлся целый запас зелени, а у
+          z2k как раз есть привычка расти там, где условия для этого никто
+          не согласовывал. Ты подкинул этому упрямому ростку сил, хотя
+          инструкция «просто добавь воды» с роутерами почему-то не работает.
+          Твой вклад помогает содержать серверы, готовить новые версии и
+          возиться с настоящими Keenetic, пока очередная идея проходит
+          проверку делом.
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">Den</div>
+        <p class="desc">
+          Den, спасибо тебе за поддержку z2k. Ты помогаешь оплачивать серверы и
+          зеркала обновлений, готовить новые версии и проверять их на настоящих
+          роутерах Keenetic. За каждой версией стоит работа, и твой вклад
+          помогает её продолжать. Спасибо, что поддерживаешь проект — для нас
+          это много значит.
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">WanTBeeR</div>
+        <p class="desc">
+          WanTBeeR оплачивает токены ИИ, которые мы тратим на разработку z2k.
+          С ними разбираем логи, ищем причины сбоев и проверяем правки.
+          WanTBeeR, спасибо за токены! Они уходят в дело.
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">Kurdt_Kobain</div>
+        <p class="desc">
+          Kurdt_Kobain, спасибо за поддержку z2k! Первый рифф Smells Like Teen Spirit
+          узнаёшь за секунду. Хочется, чтобы и ролик с ним запускался так же быстро.
+          Твой вклад помогает нам проверять обновления на настоящих Keenetic и
+          разбираться, почему вместо любимого концерта на экране крутится кружок.
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">Сергей</div>
+        <p class="desc">
+          Спасибо, Сергей. Когда в чате пишут «на компьютере работает, а на
+          телевизоре нет», начинается самое интересное. Нужно поймать сбой на
+          настоящем Keenetic, разобраться, где застревает соединение, и проверить
+          правку перед выпуском. Твоя поддержка помогает доводить такие истории
+          до сообщения «проверил, теперь работает».
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">За нашу Советскую Родину</div>
+        <p class="desc">
+          Товарищ, твою радиограмму получили. Точки, тире и перевод на серверы —
+          всё дошло! Спасибо от команды z2k и от тех, чьё «мам, я дома» сегодня
+          пролетит через туннель.
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор проекта</div>
+        <div class="credits-name">здесь был Серж</div>
+        <p class="desc">
+          Серж, спасибо за донат! Надпись оставляем тут. Даже если сбросить роутер
+          до заводских и поставить z2k заново, всё равно будет видно, кто здесь был.
+        </p>
+      </div>
     </div>
   `;
 }

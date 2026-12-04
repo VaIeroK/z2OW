@@ -38,9 +38,9 @@ for _name in nfqws2 ip2net mdig; do
     printf '#!/bin/sh\nexit 0\n' > "$STAGE/opt/zapret2/binaries/linux-arm64/$_name"
     chmod 755 "$STAGE/opt/zapret2/binaries/linux-arm64/$_name"
 done
-printf '#!/bin/sh\nexit 0\n' > "$STAGE/usr/bin/z2kow"
+printf '#!/bin/sh\nexit 0\n' > "$STAGE/usr/bin/z2ow"
 printf '#!/bin/sh\nexit 0\n' > "$STAGE/usr/sbin/install_release"
-chmod 755 "$STAGE/usr/bin/z2kow" "$STAGE/usr/sbin/install_release"
+chmod 755 "$STAGE/usr/bin/z2ow" "$STAGE/usr/sbin/install_release"
 for _svc in z2k z2k-warp z2k-webpanel; do
     printf '#!/bin/sh\nexit 0\n' > "$STAGE/etc/init.d/$_svc"
     chmod 755 "$STAGE/etc/init.d/$_svc"
@@ -62,7 +62,7 @@ d.pop("artifact", None)
 d["artifacts"] = {
     arch: {
         "filename": f"openwrt-rootfs-{arch}.tar.gz",
-        "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
+        "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
         "sha256": sha if arch == "arm64" else "e" * 64,
         "size_bytes": int(size),
         "unpacked_size_bytes": 4096,
@@ -137,7 +137,7 @@ mv() {
         return 74
     fi
     if [ "$_FAULT" = apply-final ] && [ "$_FAULT_USED" = 0 ] \
-        && [ "$2" = "$SYS/usr/bin/z2kow" ]; then
+        && [ "$2" = "$SYS/usr/bin/z2ow" ]; then
         _FAULT_USED=1; : > "$T/injection-fired"; return 75
     fi
     if [ "$_FAULT" = receipt ] && [ "$_FAULT_USED" = 0 ] \
@@ -281,7 +281,7 @@ _FAULT=apply-final _FAULT_USED=0
 _out="$(z2k_ow_install_release "$_tag" 2>&1)"; _rc=$?
 assert_rolled_back "ошибка final rename откатывает все применённые пути"
 [ -e "$T/injection-fired" ] && _t_ok || _t_bad "не сработал injection final rename"
-[ ! -e "$SYS/usr/bin/z2kow.z2k-new.$$" ] && _t_ok \
+[ ! -e "$SYS/usr/bin/z2ow.z2k-new.$$" ] && _t_ok \
     || _t_bad "после отката final rename остался sidecar"
 
 prepare_sysroot

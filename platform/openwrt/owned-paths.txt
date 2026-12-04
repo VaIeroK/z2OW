@@ -1,5 +1,6 @@
 /usr/lib/z2k
 /opt/zapret2
+/usr/bin/z2ow
 /usr/bin/z2kow
 /usr/sbin/install_release
 /etc/init.d/z2k

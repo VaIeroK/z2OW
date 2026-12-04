@@ -21,9 +21,9 @@ else
     _t_bad "manifest upstream commit is not a full SHA-1: [$_upstream_commit]"
 fi
 assert_contains "uninstall parity source is pinned" "$REPO/docs/UPSTREAM-PARITY-MATRIX.md" "43b98092c5a337a35f5c094363f469243d7b8b80"
-assert_contains "CLI exposes upstream uninstall action" "$REPO/platform/openwrt/z2kow.sh" \
+assert_contains "CLI exposes upstream uninstall action" "$REPO/platform/openwrt/z2ow.sh" \
     'uninstall|remove'
-assert_contains "CLI delegates to canonical uninstaller" "$REPO/platform/openwrt/z2kow.sh" \
+assert_contains "CLI delegates to canonical uninstaller" "$REPO/platform/openwrt/z2ow.sh" \
     'platform/openwrt/uninstall.sh'
 assert_contains "WebPanel capability enables the installed backend" "$REPO/webpanel/cgi/platform.sh" \
     '"uninstall":%s'
@@ -74,7 +74,7 @@ export Z2K_OW_PANEL_INIT="$T/etc/init.d/z2k-webpanel"
 export Z2K_OW_HOTPLUG_FILE="$T/etc/hotplug.d/iface/90-z2k"
 export Z2K_OW_SYSCTL_FILE="$T/etc/sysctl.d/99-z2k.conf"
 export Z2K_OW_WARP_NFT_FILE="$T/usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft"
-export Z2K_OW_CLI_FILE="$T/usr/bin/z2kow"
+export Z2K_OW_CLI_FILE="$T/usr/bin/z2ow"
 export Z2K_OW_INSTALL_RELEASE_FILE="$T/usr/sbin/install_release"
 export Z2K_OW_ROLLBACK_DIR="$T/opt/z2k-rollback"
 export Z2K_OW_INSTALL_WORK="$T/usr/lib/.z2k-install"
@@ -134,14 +134,14 @@ EOF
 cat > "$Z2K_ROOT/platform/openwrt/firewall.sh" <<'EOF'
 z2k_ow_fw_remove() {
     echo fw-cleanup >> "$Z2K_UNINSTALL_TEST_LOG"
-    grep -v 'z2kOW' "$Z2K_OW_NFT_STATE" > "$Z2K_OW_NFT_STATE.new" || return 1
+    grep -v 'z2ow' "$Z2K_OW_NFT_STATE" > "$Z2K_OW_NFT_STATE.new" || return 1
     mv -f "$Z2K_OW_NFT_STATE.new" "$Z2K_OW_NFT_STATE"
 }
 z2k_ow_offload_restore() {
     echo offload-restore >> "$Z2K_UNINSTALL_TEST_LOG"
     rm -f "$Z2K_FW4_OFFLOAD_STATE"
 }
-z2k_ow_stop_verify() { ! grep -q 'z2kOW' "$Z2K_OW_NFT_STATE"; }
+z2k_ow_stop_verify() { ! grep -q 'z2ow' "$Z2K_OW_NFT_STATE"; }
 EOF
 cat > "$Z2K_ROOT/platform/openwrt/tg.sh" <<'EOF'
 z2k_ow_tg() {
@@ -283,7 +283,7 @@ printf '%s\n' \
     '0 3 * * * /usr/lib/z2k/update.sh # z2k-updater' \
     '0 4 * * * /usr/lib/z2k/list-refresh.sh # z2k-lists' \
     '*/5 * * * * /usr/lib/z2k/tg-check.sh # z2k-tg-health' > "$Z2K_CRON_TAB"
-printf 'chain foreign keep\nrule z2kOW core\nrule z2k_tg owned\nrule z2k_rt owned\nrule z2k_warp owned\n' \
+printf 'chain foreign keep\nrule z2ow core\nrule z2k_tg owned\nrule z2k_rt owned\nrule z2k_warp owned\n' \
     > "$Z2K_OW_NFT_STATE"
 printf '%s\n' 'table inet fw4 {' ' chain forward {' \
     '  comment "!z2k: WARP forwarded traffic";' ' }' '}' > "$Z2K_OW_FW4_STATE"
@@ -333,7 +333,7 @@ printf 'foreign hotplug\n' > "$T/etc/hotplug.d/iface/99-foreign"
 printf 'foreign init\n' > "$T/etc/init.d/S80lighttpd"
 for _f in "$Z2K_OW_HOTPLUG_FILE" "$Z2K_OW_SYSCTL_FILE" "$Z2K_OW_WARP_NFT_FILE" \
          "$Z2K_OW_CLI_FILE" "$Z2K_OW_INSTALL_RELEASE_FILE"; do
-    printf 'z2kow-owned\n' > "$_f"
+    printf 'z2ow-owned\n' > "$_f"
 done
 touch "$Z2K_CORE_PROCESS" "$Z2K_PANEL_PROCESS" "$Z2K_TG_PROCESS" "$Z2K_RT_PROCESS" "$Z2K_WARP_PROCESS"
 
@@ -474,11 +474,11 @@ ln -s ../init.d/z2k "$Z2K_RC_CORE"
 ln -s ../init.d/z2k-warp "$Z2K_RC_WARP"
 ln -s ../init.d/z2k-webpanel "$Z2K_RC_PANEL"
 printf 'tag=r-86.13\nseq=136\n' > "$Z2K_OW_INSTALLED_RELEASE_FILE"
-printf 'z2kow-owned\n' > "$Z2K_OW_HOTPLUG_FILE"
-printf 'z2kow-owned\n' > "$Z2K_OW_SYSCTL_FILE"
-printf 'z2kow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
-printf 'z2kow-owned\n' > "$Z2K_OW_CLI_FILE"
-printf 'z2kow-owned\n' > "$Z2K_OW_INSTALL_RELEASE_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_HOTPLUG_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_SYSCTL_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_CLI_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_INSTALL_RELEASE_FILE"
 printf '%s\n' 'table inet fw4 {' ' chain forward {' \
     '  comment "!z2k: WARP forwarded traffic";' ' }' '}' > "$Z2K_OW_FW4_STATE"
 printf '1 4 * * * /usr/lib/z2k/list-refresh.sh # z2k-lists\n' >> "$Z2K_CRON_TAB"
@@ -526,7 +526,7 @@ unset Z2K_OW_FAIL_CLEANUP
 
 # If fw4 cannot converge after removing the include, put the include back and
 # retain the install so the retry has no orphaned live rule.
-printf 'z2kow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
 printf '%s\n' 'table inet fw4 {' ' chain forward {' \
     '  comment "!z2k: WARP forwarded traffic";' ' }' '}' > "$Z2K_OW_FW4_STATE"
 export Z2K_OW_KEEP_FW4_RULE=1
@@ -539,7 +539,7 @@ assert_file "fw4 cleanup failure retains the release state" "$Z2K_STATE/installe
 unset Z2K_OW_KEEP_FW4_RULE
 
 # Ошибка перезагрузки допустима, если nft подтвердил отсутствие правила.
-printf 'z2kow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
+printf 'z2ow-owned\n' > "$Z2K_OW_WARP_NFT_FILE"
 printf '%s\n' 'table inet fw4 {' ' chain forward {' ' }' '}' > "$Z2K_OW_FW4_STATE"
 export Z2K_OW_FAIL_FW4_RELOAD=1
 _fw4_reload_rc=0; _z2k_ow_uninstall_fw4_include || _fw4_reload_rc=$?

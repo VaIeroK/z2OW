@@ -93,7 +93,7 @@ def sign(
     signature_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix="z2kow-sign-") as directory:
+        with tempfile.TemporaryDirectory(prefix="z2ow-sign-") as directory:
             public_key = Path(directory) / "derived-public.pem"
             public_key.write_bytes(_openssl("pkey", "-in", str(private_key), "-pubout"))
             public_key.chmod(0o644)

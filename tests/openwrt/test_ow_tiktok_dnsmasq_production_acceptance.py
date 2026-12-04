@@ -190,7 +190,7 @@ exit 1
         self.assertEqual([FALLBACK_IP], query_a(self.port))
         self.assertEqual([FALLBACK_IP], query_a(self.port, EU_HOST))
 
-        # Пользовательская запись блокирует применение z2kOW и остаётся активной.
+        # Пользовательская запись блокирует применение z2ow и остаётся активной.
         subprocess.run([str(uci), "add_list", f"dhcp.@dnsmasq[0].address=/{HOST}/{external_ip}"], env=env, check=True)
         subprocess.run([str(init), "restart"], env=env, check=True, capture_output=True, text=True)
         call_adapter("_z2k_ow_tiktok_set_host", ip_a, expect_success=False)

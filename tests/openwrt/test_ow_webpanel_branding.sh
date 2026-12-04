@@ -8,7 +8,7 @@ _brand_json="$(Z2K_ROOT="$REPO/.brand-test-root" . "$REPO/platform/openwrt/webpa
 if [ -n "$_brand_json" ] && printf '%s\n' "$_brand_json" | node -e '
   const fs=require("fs");
   const profile=JSON.parse("{"+fs.readFileSync(0,"utf8").trim()+"}").brand;
-  const want={name:"z2kOW",subtitle:"OpenWrt edition",logo:"/assets/openwrt/logo.png",favicon:"/assets/openwrt/favicon.svg",theme:"/assets/openwrt/theme.css"};
+  const want={name:"z2ow",subtitle:"OpenWrt edition",logo:"/assets/openwrt/logo.png",favicon:"/assets/openwrt/favicon.svg",theme:"/assets/openwrt/theme.css"};
   if (JSON.stringify(profile)!==JSON.stringify(want)) process.exit(1);
 ' 2>/dev/null; then
     _t_ok
@@ -78,11 +78,11 @@ if node - "$REPO/platform/openwrt/webpanel-brand/profile.json" "$REPO/webpanel/w
 const fs = require("fs");
 const profile = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const html = fs.readFileSync(process.argv[3], "utf8");
-if (profile.name !== "z2kOW" || profile.logo !== "/assets/openwrt/logo.png"
+if (profile.name !== "z2ow" || profile.logo !== "/assets/openwrt/logo.png"
     || profile.favicon !== "/assets/openwrt/favicon.svg"
     || profile.theme !== "/assets/openwrt/theme.css") process.exit(1);
 if (!html.includes('fetch("/assets/openwrt/profile.json"') || !html.includes("window.__z2kBrandName = name;")) process.exit(1);
-if (!html.includes("the z2kOW fallback remains usable")) process.exit(1);
+if (!html.includes("the z2ow fallback remains usable")) process.exit(1);
 NODE
 then
     _t_ok

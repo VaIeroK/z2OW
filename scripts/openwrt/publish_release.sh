@@ -12,14 +12,14 @@ OPERATION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], enco
 TECHNICAL_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["technical_tag"])' "$CANDIDATE/candidate.json")"
 TECHNICAL_TITLE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["technical_title"])' "$CANDIDATE/candidate.json")"
 PRODUCT_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("product_tag") or "")' "$CANDIDATE/candidate.json")"
-PRODUCT_TITLE="${PRODUCT_TAG:+z2kOW $PRODUCT_TAG}"
-RETRY="${Z2KOW_RETRY_PUBLISH:-false}"
+PRODUCT_TITLE="${PRODUCT_TAG:+z2ow $PRODUCT_TAG}"
+RETRY="${z2ow_RETRY_PUBLISH:-false}"
 MANIFEST="$CANDIDATE/UPDATES.json"
 SIGNATURE="$CANDIDATE/UPDATES.json.sig"
 TECHNICAL_NOTES="$CANDIDATE/technical-release-notes.md"
 PRODUCT_NOTES="$CANDIDATE/product-release-notes.md"
 
-[[ "$REPOSITORY" == "t0fox/z2kOW" ]]
+[[ "$REPOSITORY" == "t0fox/z2ow" ]]
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$TECHNICAL_TAG" == "openwrt-$SOURCE_SHA" ]]
 [[ "$OPERATION" == "hotfix" || "$OPERATION" == "upstream-release" ]]
@@ -37,7 +37,7 @@ policy() { python3 "$POLICY" "$@"; }
 assets_from_manifest() { policy asset-list --manifest "$1" > "$2"; }
 INCLUDE_LEGACY_FALLBACK="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1], encoding="utf-8")).get("include_legacy_fallback"); print("true" if v is True else "false" if v is False else "invalid")' "$CANDIDATE/candidate.json")"
 [[ "$INCLUDE_LEGACY_FALLBACK" == true || "$INCLUDE_LEGACY_FALLBACK" == false ]]
-ASSET_LIST="$RUNNER_TEMP/z2kow-release-assets.txt"
+ASSET_LIST="$RUNNER_TEMP/z2ow-release-assets.txt"
 assets_from_manifest "$MANIFEST" "$ASSET_LIST"
 mapfile -t RELEASE_ASSETS < "$ASSET_LIST"
 [[ "${#RELEASE_ASSETS[@]}" -eq 7 || "${#RELEASE_ASSETS[@]}" -eq 8 ]]
@@ -62,7 +62,7 @@ git fetch --quiet origin main
 test "$(git rev-parse origin/main)" = "$GITHUB_SHA" \
     || { echo 'main moved after the release was prepared; use retry-publish for the exact candidate.' >&2; exit 1; }
 
-RELEASE_TAGS="$RUNNER_TEMP/z2kow-release-tags.txt"
+RELEASE_TAGS="$RUNNER_TEMP/z2ow-release-tags.txt"
 gh api --paginate --jq '.[].tag_name' "repos/$REPOSITORY/releases?per_page=100" > "$RELEASE_TAGS"
 
 release_exists() {
@@ -107,8 +107,8 @@ check_existing_tag_target() {
 }
 
 verify_release_asset_names() {
-    local tag="$1" actual="$RUNNER_TEMP/z2kow-release-actual-assets.txt" expected="$RUNNER_TEMP/z2kow-release-expected-assets.txt"
-    local releases="$RUNNER_TEMP/z2kow-release-list.json"
+    local tag="$1" actual="$RUNNER_TEMP/z2ow-release-actual-assets.txt" expected="$RUNNER_TEMP/z2ow-release-expected-assets.txt"
+    local releases="$RUNNER_TEMP/z2ow-release-list.json"
     gh api --paginate "repos/$REPOSITORY/releases?per_page=100" > "$releases"
     python3 - "$releases" "$tag" > "$actual" <<'PY'
 import json
@@ -134,7 +134,7 @@ compare_release_assets() {
 
 download_and_compare_assets() {
     local tag="$1" destination asset
-    destination="$(mktemp -d "$RUNNER_TEMP/z2kow-release-assets.XXXXXX")"
+    destination="$(mktemp -d "$RUNNER_TEMP/z2ow-release-assets.XXXXXX")"
     verify_release_asset_names "$tag"
     for asset in "${RELEASE_ASSETS[@]}" UPDATES.json UPDATES.json.sig; do
         gh release download "$tag" --dir "$destination" --pattern "$asset"
@@ -152,7 +152,7 @@ download_and_compare_assets() {
 }
 
 artifact_state=missing
-artifact_record="$RUNNER_TEMP/z2kow-technical-release.json"
+artifact_record="$RUNNER_TEMP/z2ow-technical-release.json"
 if release_exists "$TECHNICAL_TAG"; then
     artifact_state="$(read_release_state "$TECHNICAL_TAG" "$TECHNICAL_TITLE" "$SOURCE_SHA" true false \
         "$TECHNICAL_NOTES" "$artifact_record")"
@@ -179,7 +179,7 @@ fi
 read_release_state "$TECHNICAL_TAG" "$TECHNICAL_TITLE" "$SOURCE_SHA" true false \
     "$TECHNICAL_NOTES" "$artifact_record" | grep -Fxq published
 
-public_assets="$(mktemp -d "$RUNNER_TEMP/z2kow-public-assets.XXXXXX")"
+public_assets="$(mktemp -d "$RUNNER_TEMP/z2ow-public-assets.XXXXXX")"
 release_url="https://github.com/$REPOSITORY/releases/download/$TECHNICAL_TAG"
 for asset in "${RELEASE_ASSETS[@]}" UPDATES.json UPDATES.json.sig; do
     curl --fail --location --silent --show-error \
@@ -197,7 +197,7 @@ python3 "$ROOT/scripts/openwrt/sign_release.py" verify \
 
 if [[ -n "$PRODUCT_TAG" ]]; then
     product_state=missing
-    product_record="$RUNNER_TEMP/z2kow-product-release.json"
+    product_record="$RUNNER_TEMP/z2ow-product-release.json"
     if release_exists "$PRODUCT_TAG"; then
         product_state="$(read_release_state "$PRODUCT_TAG" "$PRODUCT_TITLE" "$SOURCE_SHA" false true \
             "$PRODUCT_NOTES" "$product_record")"

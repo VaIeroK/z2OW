@@ -5,6 +5,7 @@ arm_xscale*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwr
 armv5*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwrt-armv5	-	xscale	prebuilt	-static,-latomic
 armv6*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwrt-armv5	-	xscale	prebuilt	-static,-latomic
 armv7*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwrt-armv5	-	xscale	prebuilt	-static,-latomic
+armv8l*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwrt-armv5	-	xscale	prebuilt	-static,-latomic
 arm_cortex-a*	arm	arm	armv5te-unknown-linux-musleabi	ARMv5TE-EABI-soft-musl	openwrt-armv5	-	xscale	prebuilt	-static,-latomic
 x86_64*	x86_64	x86_64	x86_64-unknown-linux-musl	x86_64-musl	zig	x86_64-linux-musl	x86_64	prebuilt	-static
 amd64*	x86_64	x86_64	x86_64-unknown-linux-musl	x86_64-musl	zig	x86_64-linux-musl	x86_64	prebuilt	-static

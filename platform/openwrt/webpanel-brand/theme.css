@@ -1,4 +1,4 @@
-/* z2kOW OpenWrt visual system. Loaded after the shared panel stylesheet. */
+/* z2ow OpenWrt visual system. Loaded after the shared panel stylesheet. */
 /* Inter files are the public weights linked by Lolz's loaded font stylesheet,
    stored locally so the panel keeps its typography without a CDN connection. */
 @font-face {

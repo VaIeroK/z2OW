@@ -345,6 +345,7 @@ _z2k_ow_start_service_impl() {
     # procd does not inherit this init shell's adapter environment. The Lua
     # persistence module must receive the OpenWrt state paths explicitly.
     procd_set_param env \
+        "Z2K_GVSUB_STATUS=$Z2K_GVSUB_STATUS" \
         "Z2K_STATE_DIR_OVERRIDE=${Z2K_STATE_DIR_OVERRIDE:-$Z2K_AUTOCIRCULAR_DIR}" \
         "Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE=${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-$Z2K_AUTOCIRCULAR_FALLBACK_DIR}"
     procd_set_param pidfile "$Z2K_RUN/nfqws2.pid"

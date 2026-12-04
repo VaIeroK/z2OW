@@ -469,7 +469,7 @@ fn user_lifecycle_откладывается_во_время_обновлени�
         .unwrap();
 
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("идёт обновление z2kOW"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("идёт обновление z2ow"));
     assert_eq!(
         fs::read_to_string(&fixture.config).unwrap(),
         "GAME_WARP_ENABLED=1\nother=value\n"
@@ -483,7 +483,7 @@ fn user_lifecycle_откладывается_во_время_обновлени�
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("идёт обновление z2kOW"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("идёт обновление z2ow"));
     assert!(!fixture.trace.exists());
 }
 

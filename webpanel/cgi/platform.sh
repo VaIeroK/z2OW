@@ -191,7 +191,7 @@ warp_neighbors() {
 
 uninstall_async() {
     command -v z2k_ow_uninstall_async >/dev/null 2>&1 || {
-        echo "удаление z2kOW недоступно: canonical backend не загружен" >&2
+        echo "удаление z2ow недоступно: canonical backend не загружен" >&2
         return 1
     }
     z2k_ow_uninstall_async

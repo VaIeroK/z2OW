@@ -337,7 +337,7 @@ jobs:
       - name: Загрузить проверенные rt-proxy ELF из Go matrix
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: z2kow-go-${{ github.sha }}-rt-proxy
+          name: z2ow-go-${{ github.sha }}-rt-proxy
           path: ${{ runner.temp }}/z2k-go-rt-proxy
       - name: Подготовить ELF для drift-проверки shell-набора
         run: cp "$RUNNER_TEMP"/z2k-go-rt-proxy/z2k-rt-proxy-linux-* rt-proxy/
@@ -430,7 +430,7 @@ jobs:
       - name: Сохранить проверенные Rust TG ELF этой матричной группы
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-tg-rust-${{ github.sha }}-${{ matrix.group }}
+          name: z2ow-tg-rust-${{ github.sha }}-${{ matrix.group }}
           path: ${{ runner.temp }}/tg-ws-proxy/
           if-no-files-found: error
           retention-days: 14
@@ -503,7 +503,7 @@ jobs:
       - name: Сохранить проверенные Rust WARP ELF группы
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-warp-controller-${{ github.sha }}-${{ matrix.group }}
+          name: z2ow-warp-controller-${{ github.sha }}-${{ matrix.group }}
           path: ${{ runner.temp }}/warp-controller/
           if-no-files-found: error
           retention-days: 14
@@ -644,7 +644,7 @@ jobs:
       - name: Сохранить проверенные Go ELF и provenance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-go-${{ github.sha }}-${{ matrix.module }}
+          name: z2ow-go-${{ github.sha }}-${{ matrix.module }}
           path: ${{ runner.temp }}/z2k-go-artifacts/${{ matrix.module }}/
           if-no-files-found: error
           compression-level: 0
@@ -663,7 +663,7 @@ jobs:
       - name: Загрузить ELF, собранные Go matrix
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: z2kow-go-${{ github.sha }}-*
+          pattern: z2ow-go-${{ github.sha }}-*
           path: ${{ runner.temp }}/z2k-go-artifacts
       - name: Сверить проверенные Go ELF с отгружаемыми файлами
         run: |
@@ -818,7 +818,7 @@ jobs:
           echo "Загружен закреплённый runtime: $runtime_sha"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-openwrt-runtime-${{ github.sha }}
+          name: z2ow-openwrt-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/zapret2-runtime.tar.gz
           if-no-files-found: error
           compression-level: 0
@@ -859,7 +859,7 @@ jobs:
         if: matrix.runtime
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: z2kow-openwrt-runtime-${{ github.sha }}
+          name: z2ow-openwrt-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/runtime-artifact
       - name: Run every assigned OpenWrt test without skips
         env:
@@ -901,25 +901,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends dnsmasq-base busybox lighttpd curl lua5.3 xz-utils zstd binutils qemu-user
           artifact_root="$RUNNER_TEMP/tg-rust-artifacts"
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --pattern "z2kow-tg-rust-${GITHUB_SHA}-*" --dir "$artifact_root"
+            --pattern "z2ow-tg-rust-${GITHUB_SHA}-*" --dir "$artifact_root"
           python3 scripts/openwrt/tg_build_artifacts.py merge \
             --artifacts "$artifact_root" --output "$RUNNER_TEMP/tg-ws-proxy" \
             --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
           warp_artifact_root="$RUNNER_TEMP/warp-controller-artifacts"
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --pattern "z2kow-warp-controller-${GITHUB_SHA}-*" --dir "$warp_artifact_root"
+            --pattern "z2ow-warp-controller-${GITHUB_SHA}-*" --dir "$warp_artifact_root"
           python3 scripts/openwrt/warp_controller_artifacts.py merge \
             --artifacts "$warp_artifact_root" --output "$RUNNER_TEMP/warp-controller" \
             --source-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
       - name: Загрузить проверенные Go ELF всех модулей
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: z2kow-go-${{ github.sha }}-*
+          pattern: z2ow-go-${{ github.sha }}-*
           path: ${{ runner.temp }}/go-artifacts
       - name: Получить уже проверенный upstream runtime из workflow artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: z2kow-openwrt-runtime-${{ github.sha }}
+          name: z2ow-openwrt-runtime-${{ github.sha }}
           path: ${{ runner.temp }}/runtime-artifact
       - name: Test upstream WARP engine and build per-architecture rootfs candidates
         env:
@@ -964,10 +964,10 @@ jobs:
           previous_manifest="$RUNNER_TEMP/p8617-UPDATES.json"
           previous_signature="$RUNNER_TEMP/p8617-UPDATES.json.sig"
           curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/t0fox/z2kOW/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json \
+            https://raw.githubusercontent.com/t0fox/z2ow/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json \
             -o "$previous_manifest"
           curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/t0fox/z2kOW/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json.sig \
+            https://raw.githubusercontent.com/t0fox/z2ow/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json.sig \
             -o "$previous_signature"
           printf '%s  %s\n' 795f272182eaed49ae0bb90269a477c89bdb7491cf5d3924d40526dea2ec1d4d "$previous_manifest" | sha256sum -c -
           printf '%s  %s\n' 06dd3104dfb851764051f27b313562fe4fab07befc85f569c6e59943e31e65c6 "$previous_signature" | sha256sum -c -
@@ -980,7 +980,7 @@ jobs:
       - name: Upload unsigned architecture payload candidates
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-openwrt-unsigned-${{ github.sha }}
+          name: z2ow-openwrt-unsigned-${{ github.sha }}
           path: ${{ runner.temp }}/openwrt-candidate/
           if-no-files-found: error
           retention-days: 14

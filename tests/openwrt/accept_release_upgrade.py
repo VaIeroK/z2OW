@@ -387,7 +387,7 @@ def main() -> int:
     if shutil.disk_usage(storage_parent).free < required_bytes + DISK_RESERVE_BYTES:
         raise RuntimeError("на постоянном разделе недостаточно места для интеграционного upgrade-сценария")
 
-    with tempfile.TemporaryDirectory(prefix="z2kow-release-upgrade-", dir=storage_parent) as temp_name:
+    with tempfile.TemporaryDirectory(prefix="z2ow-release-upgrade-", dir=storage_parent) as temp_name:
         workspace = Path(temp_name)
         sysroot = workspace / "sysroot"
         seed_previous_root(args.previous_archive, sysroot)
@@ -527,7 +527,7 @@ def main() -> int:
 
             base_env = os.environ.copy()
             for name in list(base_env):
-                if name.startswith("Z2K_") or name.startswith("Z2KOW_"):
+                if name.startswith("Z2K_") or name.startswith(("Z2OW_", "Z2KOW_")):
                     base_env.pop(name, None)
             base_env.update({
                 "PATH": tool_path,
@@ -688,13 +688,13 @@ def main() -> int:
             if any(Path(f"{service_state}.{service}").read_text(encoding="utf-8").strip() != "running"
                    for service in ("z2k", "z2k-webpanel")):
                 raise RuntimeError("после upgrade служба или панель не запущена")
-            if (disk_tmp_parent / "z2kow-release").exists():
+            if (disk_tmp_parent / "z2ow-release").exists():
                 raise RuntimeError("после успеха остался временный рабочий каталог")
             if not legacy_installer:
                 if not candidate_has_persistent_default:
                     raise RuntimeError("release candidate does not default panel staging to persistent storage")
                 default_parent = configured_default_tmp()
-                if (default_parent / "z2kow-release").exists():
+                if (default_parent / "z2ow-release").exists():
                     raise RuntimeError("обычный staging панели не очищен после обновления")
                 panel_update_default_persistent = True
 
@@ -777,7 +777,7 @@ def main() -> int:
                            for service in ("z2k", "z2k-webpanel")):
                         raise RuntimeError("обычное обновление панели оставило службу остановленной")
                     default_tmp = configured_default_tmp()
-                    if (default_tmp / "z2kow-release").exists():
+                    if (default_tmp / "z2ow-release").exists():
                         raise RuntimeError("обычный путь staging не очищен после обновления")
                     panel_update_default_persistent = True
                 else:
@@ -788,7 +788,7 @@ def main() -> int:
                 raise RuntimeError("upgrade не скачал архив через обычный release endpoint")
             expected_download_roots = [sysroot / "usr/lib/.z2k-install"]
             if previous_requires_disk_transition:
-                expected_download_roots.append(disk_tmp_parent / "z2kow-release")
+                expected_download_roots.append(disk_tmp_parent / "z2ow-release")
             if any(not any(Path(destination).is_relative_to(root) for root in expected_download_roots)
                    for destination in downloads):
                 raise RuntimeError(f"архив релиза скачивался вне постоянного workspace: {downloads}")

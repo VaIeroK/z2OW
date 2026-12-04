@@ -255,7 +255,7 @@ def merge_artifacts(artifact_root: Path, output: Path, *, source_sha: str, run_i
     if output.exists():
         raise ValueError(f"каталог объединения уже существует: {output}")
     groups = {
-        group: artifact_root / f"z2kow-tg-rust-{source_sha}-{group}"
+        group: artifact_root / f"z2ow-tg-rust-{source_sha}-{group}"
         for group in GROUP_VARIANTS
     }
     missing = [str(path) for path in groups.values() if not path.is_dir() or path.is_symlink()]

@@ -57,11 +57,11 @@ z2k_ow_fw_apply() {
             || return 1
     fi
     z2k_ow_customd_firewall_guards_apply || return 1
-    if ! command -v z2k_ow_gvsub_guard_apply >/dev/null 2>&1; then
+    if ! command -v z2k_ow_gvsub_rules >/dev/null 2>&1; then
         . "${Z2K_ADAPTER_DIR:-${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt}/gvsub.sh" \
             || return 1
     fi
-    z2k_ow_gvsub_guard_apply || return 1
+    z2k_ow_gvsub_rules || return 1
     if ! command -v z2k_ow_preflight_apply >/dev/null 2>&1; then
         . "${Z2K_ADAPTER_DIR:-${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt}/preflight.sh" \
             || return 1
@@ -70,11 +70,11 @@ z2k_ow_fw_apply() {
 }
 z2k_ow_fw_remove() {
     z2k_ow_fw_source || return 1
-    if ! command -v z2k_ow_gvsub_guard_remove >/dev/null 2>&1; then
+    if ! command -v z2k_ow_gvsub_remove >/dev/null 2>&1; then
         . "${Z2K_ADAPTER_DIR:-${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt}/gvsub.sh" \
             || return 1
     fi
-    z2k_ow_gvsub_guard_remove >/dev/null 2>&1 || return 1
+    z2k_ow_gvsub_remove >/dev/null 2>&1 || return 1
     if ! command -v z2k_ow_preflight_remove >/dev/null 2>&1; then
         . "${Z2K_ADAPTER_DIR:-${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt}/preflight.sh" \
             || return 1
@@ -85,7 +85,7 @@ z2k_ow_fw_remove() {
 z2k_ow_fw_reload_ifsets() { z2k_ow_fw_source || return 1; zapret_reload_ifsets; }
 
 # Общая проверка используется procd-службой и деинсталлятором. Она удаляет
-# ничего: только доказывает, что принадлежащие z2kOW правила уже сняты.
+# ничего: только доказывает, что принадлежащие z2ow правила уже сняты.
 z2k_ow_stop_verify() {
     command -v nft >/dev/null 2>&1 || {
         echo "z2k-openwrt: команда nft недоступна для проверки очистки firewall" >&2

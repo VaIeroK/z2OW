@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use z2kow_tg_transparent::config::Config;
-use z2kow_tg_transparent::server;
+use z2ow_tg_transparent::config::Config;
+use z2ow_tg_transparent::server;
 
 #[tokio::test]
 async fn implicit_transparent_listener_binds_then_stops_cleanly() {

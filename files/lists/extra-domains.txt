@@ -19,6 +19,7 @@ cloudflare-gateway.com
 # Торренты
 # хиерархический — `cloudflare.com` покрывает все *.cloudflare.com
 bible-center.ru
+blockme.site
 cdnbase.com
 cloudflare.com
 cloudflare.net

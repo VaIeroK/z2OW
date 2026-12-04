@@ -6,7 +6,7 @@ luci_fixture_seed() {
     mkdir -p "$_luci_root/www/cgi-bin" "$_luci_root/etc/config" || return 1
     cat > "$_luci_root/www/cgi-bin/luci" <<'LUCI'
 #!/bin/sh
-# Known LuCI fixture. z2kOW lifecycle operations must leave it untouched.
+# Known LuCI fixture. z2ow lifecycle operations must leave it untouched.
 printf '%s\n' 'fixture LuCI endpoint'
 LUCI
     chmod 0755 "$_luci_root/www/cgi-bin/luci" || return 1

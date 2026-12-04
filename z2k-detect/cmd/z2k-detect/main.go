@@ -503,26 +503,24 @@ func fatal(format string, a ...any) {
 	os.Exit(1)
 }
 
+// gvsubCmd — служба DNS-наблюдения YouTube/Google Play (см. internal/gvsub).
+// Запускает её init-скрипт z2k; правила очереди и цепочки ставит он же.
 func gvsubCmd(ctx context.Context, rest []string) {
 	fs := flag.NewFlagSet("gvsub", flag.ExitOnError)
-	dnsQueue := fs.Uint("queue", gvsub.DNSQueue, "очередь NFQUEUE ответов DNS")
-	engineQueue := fs.Uint("engine-queue", gvsub.EngineQueue, "очередь NFQUEUE nfqws2")
-	status := fs.String("status", "/tmp/z2k/gvsub.json", "файл состояния службы")
-	conntrack := fs.String("conntrack", "/proc/net/nf_conntrack", "таблица conntrack")
-	noIPv6 := fs.Bool("no-ipv6", false, "IPv6 выключен в конфиге OpenWrt")
-	config := fs.String("config", "/etc/z2k/config", "конфиг z2k")
-	ipfile := fs.String("ipfile", "/tmp/z2k/gv-ips.txt", "список адресов для --ipset")
-	whitelist := fs.String("whitelist", "/etc/z2k/lists/whitelist.txt", "список исключённых имён")
+	queue := fs.Uint("queue", 210, "очередь NFQUEUE с ответами DNS")
+	status := fs.String("status", "/tmp/z2k-gvsub.json", "файл состояния для панели и диагностики")
+	no6 := fs.Bool("no-ipv6", false, "IPv6 выключен в z2k")
+	externalRules := fs.Bool("external-rules", false, "правилами очереди владеет адаптер OpenWrt")
+	owner := fs.String("owner", "/opt/etc/init.d/S99zapret2", "init-скрипт; служба уходит, если он её не знает")
+	conf := fs.String("config", "/opt/zapret2/config", "конфиг z2k; служба нужна для обхода по ответу сервера")
+	ips := fs.String("ipfile", "", "список адресов Google YouTube/Play из ответов DNS для профиля движка (--ipset)")
+	whitelist := fs.String("whitelist", "", "список исключённых имён: без публикации IP")
 	_ = fs.Parse(rest)
-	if *dnsQueue > 65535 || *engineQueue > 65535 {
+	if *queue > 65535 {
 		fatal("gvsub: номер очереди вне диапазона")
 	}
-	err := gvsub.Run(ctx, gvsub.Config{
-		Queue: uint16(*dnsQueue), EngineQueue: uint16(*engineQueue),
-		StatusPath: *status, Conntrack: *conntrack, NoIPv6: *noIPv6,
-		ConfigPath: *config, IPFile: *ipfile, Whitelist: *whitelist,
-	})
-	if err != nil {
+	if err := gvsub.Run(ctx, gvsub.Config{Queue: uint16(*queue), StatusPath: *status,
+		NoIPv6: *no6, ExternalRules: *externalRules, Owner: *owner, ConfigPath: *conf, IPFile: *ips, Whitelist: *whitelist}); err != nil {
 		fatal("gvsub: %v", err)
 	}
 }

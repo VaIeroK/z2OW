@@ -157,19 +157,19 @@ class CiCandidateFastPathTests(unittest.TestCase):
             "path": ".github/workflows/ci.yml",
             "status": "completed",
             "conclusion": "success",
-            "head_repository": {"full_name": "t0fox/z2kOW"},
+            "head_repository": {"full_name": "t0fox/z2ow"},
         }
         jobs = [{"name": "OpenWrt full-payload release", "status": "completed", "conclusion": "success"}]
-        self.assertEqual(verify_ci_run(run, jobs, SOURCE_SHA, CI_RUN_ID, "t0fox/z2kOW"), run)
+        self.assertEqual(verify_ci_run(run, jobs, SOURCE_SHA, CI_RUN_ID, "t0fox/z2ow"), run)
         with self.assertRaises(FastPathVerificationError):
-            verify_ci_run({**run, "event": "pull_request"}, jobs, SOURCE_SHA, CI_RUN_ID, "t0fox/z2kOW")
+            verify_ci_run({**run, "event": "pull_request"}, jobs, SOURCE_SHA, CI_RUN_ID, "t0fox/z2ow")
         with self.assertRaises(FastPathVerificationError):
-            verify_ci_run(run, [*jobs, {"name": "required job", "status": "completed", "conclusion": "failure"}], SOURCE_SHA, CI_RUN_ID, "t0fox/z2kOW")
+            verify_ci_run(run, [*jobs, {"name": "required job", "status": "completed", "conclusion": "failure"}], SOURCE_SHA, CI_RUN_ID, "t0fox/z2ow")
 
     def test_artifact_must_be_from_exact_run_and_have_a_sha256_digest(self) -> None:
         artifact = {
             "id": 7,
-            "name": f"z2kow-openwrt-unsigned-{SOURCE_SHA}",
+            "name": f"z2ow-openwrt-unsigned-{SOURCE_SHA}",
             "expired": False,
             "digest": "sha256:" + "e" * 64,
             "size_in_bytes": 123,

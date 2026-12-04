@@ -17,7 +17,22 @@ const clientSetPrefix = "z2kd_"
 // PairSet uses the upstream hash:ip backend unless the OpenWrt build overlay
 // receives an explicit nft tuple from procd. This file replaces ipset.go only
 // for the OpenWrt runtime; the signed upstream binaries remain byte-identical.
-type PairSet struct{ Binary, IPTablesBinary string }
+type PairSet struct {
+	Binary, IPTablesBinary string
+	MACOf                  func(client netip.Addr) (string, bool)
+}
+
+type marks = map[string]bool
+
+func (s PairSet) apply(changes []Change, now time.Time, _ marks) error {
+	return s.Apply(changes, now)
+}
+
+func (s PairSet) replaceAll(changes []Change, now time.Time, _ marks) error {
+	return s.ReplaceAll(changes, now)
+}
+
+func supportsV6Destinations() bool { return false }
 
 func (s PairSet) ipset(args ...string) ([]byte, error) {
 	bin := s.Binary
@@ -149,7 +164,7 @@ func (s PairSet) ReplaceAll(changes []Change, now time.Time) error {
 const nftExclusionSetOwner = "comment \"z2k WARP domain exclusions\""
 
 // ExclSet пишет DNS-исключения в общий nft-набор, который заранее создаёт Rust.
-type ExclSet struct{}
+type ExclSet struct{ NoV6 bool }
 
 func (s ExclSet) Apply(changes []Change, now time.Time) error {
 	backend, selected, err := openWrtNFTExclFromEnv()

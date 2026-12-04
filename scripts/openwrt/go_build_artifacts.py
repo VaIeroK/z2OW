@@ -212,7 +212,7 @@ def verify(directory: Path, *, module: str, source_sha: str, run_id: str, go_ver
 def verify_all(artifact_root: Path, *, source_sha: str, run_id: str, go_version: str, release_tag: str) -> dict[str, Path]:
     if artifact_root.is_symlink() or not artifact_root.is_dir():
         raise ValueError(f"нет обычного каталога Go Actions artifacts: {artifact_root}")
-    expected_dirs = {f"z2kow-go-{source_sha}-{module}" for module in MODULES}
+    expected_dirs = {f"z2ow-go-{source_sha}-{module}" for module in MODULES}
     actual_dirs = {entry.name for entry in artifact_root.iterdir()}
     if actual_dirs != expected_dirs:
         raise ValueError(
@@ -221,7 +221,7 @@ def verify_all(artifact_root: Path, *, source_sha: str, run_id: str, go_version:
         )
     verified: dict[str, Path] = {}
     for module in MODULES:
-        directory = artifact_root / f"z2kow-go-{source_sha}-{module}"
+        directory = artifact_root / f"z2ow-go-{source_sha}-{module}"
         verify(directory, module=module, source_sha=source_sha, run_id=run_id,
                go_version=go_version, release_tag=release_tag)
         verified[module] = directory

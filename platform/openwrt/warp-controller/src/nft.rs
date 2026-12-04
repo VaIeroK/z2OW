@@ -1,4 +1,4 @@
-use std::{io, process::Command};
+use std::{fs, io, process::Command};
 
 use crate::process;
 
@@ -36,6 +36,7 @@ pub struct DomainObserverConfig<'a> {
     pub forward_chain: &'a str,
     pub group: &'a str,
     pub devices: &'a [String],
+    pub capture_queue: bool,
     pub table_exists: bool,
     pub output_exists: bool,
     pub forward_exists: bool,
@@ -485,11 +486,42 @@ pub fn domain_observer_chain_owned(
     }
 }
 
+pub fn warp_dns_queue_ready(group: &str) -> bool {
+    if group != "189" {
+        return false;
+    }
+    let Ok(queues) = fs::read_to_string("/proc/net/netfilter/nfnetlink_queue") else {
+        return false;
+    };
+    queues.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some(group) {
+            return false;
+        }
+        let Some(pid) = fields.next().and_then(|pid| pid.parse::<u32>().ok()) else {
+            return false;
+        };
+        fs::read_link(format!("/proc/{pid}/exe"))
+            .ok()
+            .and_then(|path| path.file_name().map(|name| name == "z2k-warpd"))
+            .unwrap_or(false)
+    })
+}
+
+fn dns_observer_verdict(group: u16, capture_queue: bool) -> String {
+    if capture_queue {
+        format!("queue flags bypass to {group}")
+    } else {
+        format!("log group {group} snaplen 4096 queue-threshold 1")
+    }
+}
+
 pub fn domain_observer_chain_rules_match(
     chain_output: &str,
     name: &str,
     devices: &[String],
     group: &str,
+    capture_queue: bool,
 ) -> bool {
     let Some(block) = extract_nft_block(chain_output, "chain", name) else {
         return false;
@@ -498,10 +530,11 @@ pub fn domain_observer_chain_rules_match(
         Ok(group) => group,
         _ => return false,
     };
+    let verdict = dns_observer_verdict(group, capture_queue);
     let mut expected = unique_interfaces(devices)
         .map(|device| {
             format!(
-                "oifname \"{device}\" ip protocol {{ tcp, udp }} th sport 53 counter log group {group} snaplen 4096 queue-threshold 1"
+                "oifname \"{device}\" meta l4proto {{ tcp, udp }} th sport 53 counter {verdict}"
             )
         })
         .collect::<Vec<_>>();
@@ -541,7 +574,7 @@ pub fn domain_observer_chain_has_group(chain_output: &str, name: &str, group: &s
         line.split_whitespace()
             .collect::<Vec<_>>()
             .windows(3)
-            .any(|tokens| tokens == ["log", "group", group])
+            .any(|tokens| tokens == ["log", "group", group] || tokens == ["bypass", "to", group])
     })
 }
 
@@ -553,6 +586,7 @@ pub fn render_domain_observer_batch(config: &DomainObserverConfig<'_>) -> io::Re
         forward_chain,
         group,
         devices,
+        capture_queue,
         table_exists,
         output_exists,
         forward_exists,
@@ -580,7 +614,8 @@ pub fn render_domain_observer_batch(config: &DomainObserverConfig<'_>) -> io::Re
             "не найдены допустимые LAN-устройства для nft observer",
         ));
     }
-    let group = group.parse::<u16>().expect("NFLOG group validated above");
+    let group = group.parse::<u16>().expect("номер группы проверен");
+    let verdict = dns_observer_verdict(group, *capture_queue);
     let mut batch = String::new();
     if !table_exists {
         batch.push_str(&format!(
@@ -603,7 +638,7 @@ pub fn render_domain_observer_batch(config: &DomainObserverConfig<'_>) -> io::Re
     for device in unique_interfaces(devices) {
         for chain in [output_chain, forward_chain] {
             batch.push_str(&format!(
-                "add rule {family} {table} {chain} oifname \"{device}\" ip protocol {{ tcp, udp }} th sport 53 counter log group {group} snaplen 4096 queue-threshold 1\n"
+                "add rule {family} {table} {chain} oifname \"{device}\" meta l4proto {{ tcp, udp }} th sport 53 counter {verdict}\n"
             ));
         }
     }

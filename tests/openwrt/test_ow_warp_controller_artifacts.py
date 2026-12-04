@@ -25,7 +25,7 @@ def sha256(data: bytes) -> str:
 
 def write_group(root: Path, group: str, *, variants: set[str] | None = None) -> None:
     selected = variants if variants is not None else artifacts.GROUPS[group]
-    directory = root / f"z2kow-warp-controller-{SOURCE_SHA}-{group}"
+    directory = root / f"z2ow-warp-controller-{SOURCE_SHA}-{group}"
     directory.mkdir(parents=True)
     expected = artifacts.expected(SOURCE_SHA, RUN_ID)
     fields = {
@@ -83,7 +83,7 @@ class WarpControllerArtifactTests(unittest.TestCase):
     def test_rejects_incomplete_matrix_group(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            artifact = root / f"z2kow-warp-controller-{SOURCE_SHA}-zig"
+            artifact = root / f"z2ow-warp-controller-{SOURCE_SHA}-zig"
             write_group(root, "zig", variants={"arm64"})
 
             with self.assertRaisesRegex(ValueError, "варианты не совпадают"):
@@ -107,7 +107,7 @@ class WarpControllerArtifactTests(unittest.TestCase):
             groups = root / "groups"
             groups.mkdir()
             self.create_groups(groups)
-            provenance = groups / f"z2kow-warp-controller-{SOURCE_SHA}-mips" / "PROVENANCE"
+            provenance = groups / f"z2ow-warp-controller-{SOURCE_SHA}-mips" / "PROVENANCE"
             provenance.write_text(
                 provenance.read_text(encoding="utf-8").replace(f"ci_run_id={RUN_ID}", "ci_run_id=987654321"),
                 encoding="utf-8",

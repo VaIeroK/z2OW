@@ -59,7 +59,7 @@ jobs:
           umask 077
           test -n "$ENVIRONMENT_PUBLIC_KEY_ID"
           test -n "$ENVIRONMENT_PUBLIC_KEY"
-          work="$RUNNER_TEMP/z2kow-signing-bootstrap"
+          work="$RUNNER_TEMP/z2ow-signing-bootstrap"
           mkdir -m 700 "$work"
           private_key="$work/private.pem"
           public_key="$work/public.pem"
@@ -93,10 +93,10 @@ jobs:
           printf 'Key material sealed for the openwrt-production environment. The artifact contains only the public key and GitHub-encrypted ciphertext.\n' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-signing-bootstrap-${{ github.run_id }}
+          name: z2ow-signing-bootstrap-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/z2kow-signing-bootstrap/public.pem
-            ${{ runner.temp }}/z2kow-signing-bootstrap/sealed-secret.json
+            ${{ runner.temp }}/z2ow-signing-bootstrap/public.pem
+            ${{ runner.temp }}/z2ow-signing-bootstrap/sealed-secret.json
           if-no-files-found: error
           retention-days: 1
 
@@ -203,9 +203,9 @@ jobs:
           printf 'tag=%s\nseq=%s\nkey_id=%s\nupstream_commit=%s\n' \
             "$RELEASE_TAG_INPUT" "$RELEASE_SEQ_INPUT" "$RELEASE_KEY_ID" "$upstream_commit" >> "$GITHUB_OUTPUT"
           {
-            printf 'plan<<Z2KOW_PUBLICATION_PLAN\n'
+            printf 'plan<<z2ow_PUBLICATION_PLAN\n'
             cat "$RUNNER_TEMP/publication-plan.json"
-            printf '\nZ2KOW_PUBLICATION_PLAN\n'
+            printf '\nz2ow_PUBLICATION_PLAN\n'
           } >> "$GITHUB_OUTPUT"
 
   verify-source-ci:
@@ -327,7 +327,7 @@ jobs:
           artifact_root="$RUNNER_TEMP/tg-rust-artifacts"
           merged="$RUNNER_TEMP/tg-ws-proxy"
           if gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --pattern "z2kow-tg-rust-${SOURCE_SHA}-*" --dir "$artifact_root"; then
+              --pattern "z2ow-tg-rust-${SOURCE_SHA}-*" --dir "$artifact_root"; then
             python3 scripts/openwrt/tg_build_artifacts.py merge \
               --artifacts "$artifact_root" --output "$merged" \
               --source-sha "$SOURCE_SHA" --run-id "$CI_RUN_ID"
@@ -366,7 +366,7 @@ jobs:
           artifact_root="$RUNNER_TEMP/warp-controller-artifacts"
           merged="$RUNNER_TEMP/warp-controller"
           if gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --pattern "z2kow-warp-controller-${SOURCE_SHA}-*" --dir "$artifact_root"; then
+              --pattern "z2ow-warp-controller-${SOURCE_SHA}-*" --dir "$artifact_root"; then
             python3 scripts/openwrt/warp_controller_artifacts.py merge \
               --artifacts "$artifact_root" --output "$merged" \
               --source-sha "$SOURCE_SHA" --run-id "$CI_RUN_ID"
@@ -545,7 +545,7 @@ jobs:
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: z2kow-openwrt-release-${{ github.run_id }}
+          name: z2ow-openwrt-release-${{ github.run_id }}
           path: ${{ runner.temp }}/openwrt-release-candidate/
           if-no-files-found: error
           retention-days: 3
@@ -564,14 +564,14 @@ jobs:
       contents: write
     environment:
       name: openwrt-production
-      url: https://github.com/t0fox/z2kOW/releases
+      url: https://github.com/t0fox/z2ow/releases
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_KEY_ID: ${{ vars.Z2KOW_RELEASE_KEY_ID }}
       CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
       RELEASE_TAG_INPUT: ${{ inputs.tag }}
       RELEASE_SEQ_INPUT: ${{ inputs.seq }}
-      Z2KOW_RETRY_PUBLISH: ${{ inputs.operation == 'retry-publish' && 'true' || 'false' }}
+      z2ow_RETRY_PUBLISH: ${{ inputs.operation == 'retry-publish' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -624,7 +624,7 @@ jobs:
           if unexpected:
               raise SystemExit(f"candidate run has additional failed jobs: {unexpected!r}")
 
-          artifact_name = f"z2kow-openwrt-release-{run_id}"
+          artifact_name = f"z2ow-openwrt-release-{run_id}"
           artifacts = artifacts_payload.get("artifacts", [])
           if not any(item.get("name") == artifact_name and not item.get("expired") for item in artifacts):
               raise SystemExit("candidate run's complete tested release artifact is missing or expired")
@@ -666,7 +666,7 @@ jobs:
             "$CANDIDATE_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: z2kow-openwrt-release-${{ inputs.candidate_run_id || github.run_id }}
+          name: z2ow-openwrt-release-${{ inputs.candidate_run_id || github.run_id }}
           path: ${{ runner.temp }}/openwrt-release-candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.candidate_run_id || github.run_id }}
@@ -845,7 +845,7 @@ jobs:
                   raise SystemExit("candidate legacy fallback URL is not bound to its exact source commit")
           PY
           umask 077
-          private_key="$RUNNER_TEMP/z2kow-production-release.pem"
+          private_key="$RUNNER_TEMP/z2ow-production-release.pem"
           trap 'rm -f "$private_key"' EXIT
           printf '%s' "$RELEASE_PRIVATE_KEY" > "$private_key"
           unset RELEASE_PRIVATE_KEY

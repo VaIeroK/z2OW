@@ -53,7 +53,7 @@ _out=$(PATH="$T/bin:$PATH" NFT_FIXTURE="$T/nft" Z2K_PLATFORM=openwrt \
 printf '%s\n' "$_out" > "$T/output"
 _legacy_findings="Ent""ware|NDM"" hook|/opt не"" смонтирован|NOT MOUNTED"
 assert_not_contains "OpenWrt output omits all legacy platform findings" "$T/output" "$_legacy_findings"
-assert_contains "OpenWrt report uses installed-release as product version" "$T/output" 'z2kOW product     : p-86.11'
+assert_contains "OpenWrt report uses installed-release as product version" "$T/output" 'z2ow product     : p-86.11'
 assert_contains "OpenWrt report includes native platform section" "$T/output" 'platform           : OpenWrt'
 assert_contains "OpenWrt report includes release metadata" "$T/output" 'OpenWrt release'
 assert_contains "OpenWrt report reads release from OpenWrt release file" "$T/output" '23.05.5'

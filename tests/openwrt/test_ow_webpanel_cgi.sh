@@ -662,7 +662,7 @@ cat > "$T/controlled-UPDATES.json" <<'EOF'
   ],
   "artifact": {
     "filename": "openwrt-rootfs.tar.gz",
-    "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz",
+    "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz",
     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "size_bytes": 23
   }
@@ -724,7 +724,7 @@ _api_tag="$(_jget "$OUT" 'd["installed_release"]')"
 _api_seq="$(_jget "$OUT" 'd["installed_seq"]')"
 _cli_status="$(env Z2K_RELEASE_STATE_LIB="$REPO/platform/openwrt/release_state.sh" \
     Z2K_OW_INSTALLED_RELEASE_FILE="$AU_TAG_FILE" Z2K_INIT="$T/mock-init" \
-    sh "$REPO/platform/openwrt/z2kow.sh" status 2>&1)"; _cli_rc=$?
+    sh "$REPO/platform/openwrt/z2ow.sh" status 2>&1)"; _cli_rc=$?
 assert_eq "CLI reads the same canonical release tag as WebPanel API" "$_api_tag" "$(printf '%s\n' "$_cli_status" | sed -n 's/^installed_release=//p')"
 assert_eq "CLI reads the same canonical sequence as WebPanel API" "$_api_seq" "$(printf '%s\n' "$_cli_status" | sed -n 's/^installed_seq=//p')"
 assert_eq "CLI reads the shared API release record successfully" "0" "$_cli_rc"
@@ -787,7 +787,7 @@ manifest = json.load(open(path, encoding="utf-8"))
 manifest["artifacts"].pop("arm64", None)
 manifest["artifact"] = {
     "filename": "openwrt-rootfs.tar.gz",
-    "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
+    "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
     "sha256": "c" * 64,
     "size_bytes": 23,
 }

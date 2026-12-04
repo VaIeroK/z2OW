@@ -140,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     storage_root = Path(os.environ.get("RUNNER_TEMP", "/var/tmp")).resolve()
     storage_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="z2kow-candidate-acceptance-", dir=storage_root) as temp_name:
+    with tempfile.TemporaryDirectory(prefix="z2ow-candidate-acceptance-", dir=storage_root) as temp_name:
         work = Path(temp_name)
         served = work / "http"
         bin_dir = work / "bin"
@@ -244,7 +244,7 @@ esac
 
         env = os.environ.copy()
         for name in list(env):
-            if name.startswith("Z2K_") or name.startswith("Z2KOW_"):
+            if name.startswith("Z2K_") or name.startswith(("Z2OW_", "Z2KOW_")):
                 env.pop(name, None)
         env.update(
             {

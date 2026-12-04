@@ -27,7 +27,7 @@ def run(**overrides: object) -> dict:
         "status": "completed",
         "conclusion": "success",
         "created_at": "2026-10-04T12:00:00Z",
-        "html_url": "https://github.com/t0fox/z2kOW/actions/runs/42",
+        "html_url": "https://github.com/t0fox/z2ow/actions/runs/42",
     }
     result.update(overrides)
     return result

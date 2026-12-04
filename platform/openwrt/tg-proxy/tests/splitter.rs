@@ -1,5 +1,5 @@
 use cipher::StreamCipher;
-use z2kow_tg_transparent::{
+use z2ow_tg_transparent::{
     crypto::{
         AesCtr256, ProtoTag, build_connection_ciphers, generate_client_handshake,
         generate_relay_init, parse_handshake,

@@ -32,7 +32,7 @@ for _unsupported in arm armv4 arm_cortex-m4 mips mipsel riscv64 i386_geode i386_
         && _t_bad "32-битный x86 без SSE2 ошибочно принят: $_unsupported" || _t_ok
 done
 
-grep -q -- '--locked --release --package z2kow-tg-transparent' "$BUILDER" \
+grep -q -- '--locked --release --package z2ow-tg-transparent' "$BUILDER" \
     && _t_ok || _t_bad "builder компилирует локальный crate в режиме --locked"
 grep -q 'platform/openwrt/tg-proxy' "$BUILDER" \
     && ! grep -Eq 'git clone|cargo install.*git' "$BUILDER" \

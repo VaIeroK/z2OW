@@ -110,7 +110,7 @@ global.HTMLOptGroupElement = class HTMLOptGroupElement {};
 global.HTMLOptionElement = class HTMLOptionElement {};
 if (BRAND_CASE) {
   const brandClasses = new Set();
-  const brand = mockNode("panel-brand", { attributes: { "aria-label": "z2kOW" } });
+  const brand = mockNode("panel-brand", { attributes: { "aria-label": "z2ow" } });
   brand.classList.add = name => brandClasses.add(name);
   brand.classList.contains = name => brandClasses.has(name);
   const logoSources = [mkEl(), mkEl()];
@@ -120,7 +120,7 @@ if (BRAND_CASE) {
   globalThis.__z2kTestLogoSources = logoSources;
   globalThis.__z2kTestBrandClasses = brandClasses;
   mockNode("brand-profile-logo", { hidden: false, src: "/favicon.svg?v=p-86.1" });
-  mockNode("brand-wordmark", { textContent: "z2kOW" });
+  mockNode("brand-wordmark", { textContent: "z2ow" });
   mockNode("brand-favicon", { href: "/favicon.svg?v=p-86.1" });
   mockNode("brand-mask-icon", { href: "/favicon.svg?v=p-86.1" });
 }
@@ -128,7 +128,7 @@ if (process.env.Z2K_WARP_DOMAIN_MOCK) mockNode("warp-domain-state");
 const head = mkEl();
 global.document = {
   documentElement: mkEl(), body: mkEl(), head,
-  title: "z2kOW",
+  title: "z2ow",
   getElementById(id){
     if (id === "brand-profile-theme") return domById.get(id) || null;
     if (domById.has(id)) return domById.get(id);
@@ -200,14 +200,14 @@ global.navigator = { clipboard: { writeText: async () => {} }, userAgent: "node"
 const statusFixture = (process.env.Z2K_OW_CAPS === "1")
     ? { ok:true, installed:true, running:true, service:"active",
         toggles:{game_warp:"0",category_youtube:"1",category_rkn:"1",
-                 category_discord_voice:"1",gv_preflight:"0",yt_quic_off:"0",gv_subst:"0",quic_off:"0",customd:"0",dynamic_ttl:"1",
+                 category_discord_voice:"1",gv_preflight:"0",yt_quic_off:"0",quic_off:"0",customd:"0",dynamic_ttl:"1",
                  ppe:"1",fastroute:"0",dns_redirect:"0",auto_update:"1",autohostlist:"0"},
         tunnel:{running:false}, platform:"openwrt",
         capabilities:{policy:false,ppe:false,tcp16:false,diag:false,
                       warp:true,telegram:true,uninstall:false} }
     : { ok:true, installed:"r-86.5", running:true, service:"running",
         toggles:{game_warp:"0",category_youtube:"1",category_rkn:"1",
-                 category_discord_voice:"1",gv_preflight:"0",yt_quic_off:"0",gv_subst:"0",quic_off:"0",customd:"0",dynamic_ttl:"1",
+                 category_discord_voice:"1",gv_preflight:"0",yt_quic_off:"0",quic_off:"0",customd:"0",dynamic_ttl:"1",
                  ppe:"1",fastroute:"0",dns_redirect:"0",auto_update:"1",autohostlist:"0"}, tunnel:{running:true} };
 if (process.env.Z2K_TEST_TG_FRESHNESS === "1") {
   statusFixture.tunnel = { running:true, workers:["worker.example"] };
@@ -219,11 +219,11 @@ if (process.env.Z2K_TEST_RELEASE_STATE_ERROR === "1") {
   mockNode("status-grid");
 }
 if (BRAND_CASE === "openwrt") {
-  statusFixture.brand = { name:"z2kOW", subtitle:"OpenWrt edition",
+  statusFixture.brand = { name:"z2ow", subtitle:"OpenWrt edition",
     logo:"/assets/openwrt/logo.png", favicon:"/assets/openwrt/favicon.svg",
     theme:"/assets/openwrt/theme.css" };
 } else if (BRAND_CASE === "unsafe") {
-  statusFixture.brand = { name:"z2kOW", subtitle:"OpenWrt edition",
+  statusFixture.brand = { name:"z2ow", subtitle:"OpenWrt edition",
     logo:"https://evil.example/mark.svg", favicon:"//evil.example/favicon.svg",
     theme:"/../outside.css" };
 }
@@ -438,29 +438,29 @@ catch (e) { console.log("ЗАГРУЗКА УПАЛА: " + e.message); process.ex
       expect(logoSvg && global.__z2kTestLogoSources.every(source => source.getAttribute("href") === "/assets/openwrt/logo.png"), "OpenWrt profile supplies both SVG masks from the local artwork");
       expect(global.__z2kTestBrandClasses.has("brand-composite"), "OpenWrt profile selects its composite logo layout");
       expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1", "OpenWrt logo keeps the generic fallback image untouched");
-      expect(wordmark && wordmark.textContent === "z2kOW", "OpenWrt profile updates the HTML wordmark");
-      expect(brandLink && brandLink.getAttribute("aria-label") === "z2kOW — OpenWrt edition", "brand name and subtitle are accessible");
+      expect(wordmark && wordmark.textContent === "z2ow", "OpenWrt profile updates the HTML wordmark");
+      expect(brandLink && brandLink.getAttribute("aria-label") === "z2ow — OpenWrt edition", "brand name and subtitle are accessible");
       expect(favicon && favicon.href === "/assets/openwrt/favicon.svg" && mask && mask.href === "/assets/openwrt/favicon.svg", "favicon and mask icon use the profile asset");
       expect(theme && theme.href === "/assets/openwrt/theme.css", "profile theme loads from a same-origin stylesheet");
       for (const [route, title] of [["dashboard","Дашборд"],["strategies","Стратегии"],["warp","WARP"]]) {
         global.location.hash = "#/" + route; global.__nav && global.__nav();
-        expect(global.document.title === `z2kOW · ${title}`, `route title for #/${route} starts with the profile name`);
+        expect(global.document.title === `z2ow · ${title}`, `route title for #/${route} starts with the profile name`);
       }
     } else if (unsafe) {
       expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1", "unsafe profile keeps the local default mark");
       expect(!global.__z2kTestBrandClasses.has("brand-composite"), "unsafe profile cannot activate the composite logo");
-      expect(wordmark && wordmark.textContent === "z2kOW", "unsafe profile keeps the default HTML wordmark");
+      expect(wordmark && wordmark.textContent === "z2ow", "unsafe profile keeps the default HTML wordmark");
       expect(favicon && favicon.href === "/favicon.svg?v=p-86.1" && mask && mask.href === "/favicon.svg?v=p-86.1", "unsafe profile cannot replace local icons");
       expect(!theme, "unsafe profile cannot load a non-local theme");
       global.location.hash = "#/strategies"; global.__nav && global.__nav();
-      expect(global.document.title === "z2kOW · Стратегии", "rejected profile keeps the default tab brand");
+      expect(global.document.title === "z2ow · Стратегии", "rejected profile keeps the default tab brand");
     } else {
-      expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1" && wordmark && wordmark.textContent === "z2kOW", "missing profile preserves the single default lockup");
+      expect(profileLogo && profileLogo.src === "/favicon.svg?v=p-86.1" && wordmark && wordmark.textContent === "z2ow", "missing profile preserves the single default lockup");
       expect(!global.__z2kTestBrandClasses.has("brand-composite"), "missing profile preserves the generic logo layout");
       expect(favicon && favicon.href === "/favicon.svg?v=p-86.1" && mask && mask.href === "/favicon.svg?v=p-86.1", "missing profile preserves default icons");
       expect(!theme, "missing profile does not add a theme stylesheet");
       global.location.hash = "#/strategies"; global.__nav && global.__nav();
-      expect(global.document.title === "z2kOW · Стратегии", "missing profile keeps the default tab brand");
+      expect(global.document.title === "z2ow · Стратегии", "missing profile keeps the default tab brand");
     }
   }
   if (errors.length) errors.forEach(error => console.log(`  ASSERT FAIL: ${error}`));

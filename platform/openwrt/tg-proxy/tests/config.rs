@@ -1,4 +1,4 @@
-use z2kow_tg_transparent::config::{Config, WsRoutingPolicy};
+use z2ow_tg_transparent::config::{Config, WsRoutingPolicy};
 
 #[test]
 fn openwrt_options_configure_the_single_transparent_listener() {

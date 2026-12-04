@@ -450,7 +450,7 @@ class PublicationPolicyTests(unittest.TestCase):
                 "r-86.6", 142, SOURCE_B, upstream_manifest("r-86.6", 142), controlled_manifest(), ROOT
             )
             hotfix = MODULE.hotfix_release_notes(ROOT, controlled_manifest(), SOURCE_B)
-        self.assertIn("# z2kOW r-86.6", product)
+        self.assertIn("# z2ow r-86.6", product)
         self.assertIn("Адаптация upstream z2k r-86.6 для OpenWrt.", product)
         self.assertRegex(product, "[А-Яа-яЁё]")
         self.assertRegex(hotfix, "[А-Яа-яЁё]")
@@ -507,7 +507,7 @@ class PublicationPolicyTests(unittest.TestCase):
             )
             notes = MODULE.hotfix_release_notes(repository, manifest, source_sha)
 
-        self.assertIn("Обновлена интеграция z2kOW с OpenWrt.", notes)
+        self.assertIn("Обновлена интеграция z2ow с OpenWrt.", notes)
         self.assertNotIn(MODULE.INTERNAL_ONLY_MESSAGE, notes)
 
     def test_technical_release_title_never_uses_the_product_version(self) -> None:

@@ -1,5 +1,5 @@
-use z2kow_tg_transparent::outbound::OutboundConnector;
-use z2kow_tg_transparent::runtime::Runtime;
+use z2ow_tg_transparent::outbound::OutboundConnector;
+use z2ow_tg_transparent::runtime::Runtime;
 
 #[test]
 fn websocket_dc_remaps_only_the_non_canonical_dcs() {
@@ -15,7 +15,7 @@ fn websocket_dc_remaps_only_the_non_canonical_dcs() {
 #[test]
 fn маршрутизация_и_dc_discovery_читают_один_актуальный_snapshot() {
     let path = std::env::temp_dir().join(format!(
-        "z2kow-runtime-cf-domain-pool-{}.json",
+        "z2ow-runtime-cf-domain-pool-{}.json",
         std::process::id()
     ));
     let runtime = Runtime::new(OutboundConnector::direct()).with_cf_domain_pool(

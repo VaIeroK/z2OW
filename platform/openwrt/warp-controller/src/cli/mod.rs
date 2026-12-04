@@ -171,17 +171,30 @@ pub fn run() -> io::Result<()> {
                 nft::domain_observer_chain_owned(&table_output, &forward_chain, "forward")?
                     .is_some();
 
+            let capture_queue = nft::warp_dns_queue_ready(&group);
             let output_matches = if output_exists {
                 let output =
                     command_output("nft", &["list", "chain", &family, &table, &output_chain])?;
-                nft::domain_observer_chain_rules_match(&output, &output_chain, &devices, &group)
+                nft::domain_observer_chain_rules_match(
+                    &output,
+                    &output_chain,
+                    &devices,
+                    &group,
+                    capture_queue,
+                )
             } else {
                 false
             };
             let forward_matches = if forward_exists {
                 let output =
                     command_output("nft", &["list", "chain", &family, &table, &forward_chain])?;
-                nft::domain_observer_chain_rules_match(&output, &forward_chain, &devices, &group)
+                nft::domain_observer_chain_rules_match(
+                    &output,
+                    &forward_chain,
+                    &devices,
+                    &group,
+                    capture_queue,
+                )
             } else {
                 false
             };
@@ -195,6 +208,7 @@ pub fn run() -> io::Result<()> {
                 forward_chain: &forward_chain,
                 group: &group,
                 devices: &devices,
+                capture_queue,
                 table_exists,
                 output_exists,
                 forward_exists,

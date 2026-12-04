@@ -21,7 +21,7 @@ from controlled_release import attach_architecture_artifacts, render_manifest  #
 
 class ReleaseSigningTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory(prefix="z2kow-release-signing-")
+        self.temp = tempfile.TemporaryDirectory(prefix="z2ow-release-signing-")
         self.addCleanup(self.temp.cleanup)
         self.work = Path(self.temp.name)
         self.artifact = self.work / "openwrt-rootfs.tar.gz"

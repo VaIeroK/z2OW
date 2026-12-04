@@ -46,8 +46,8 @@ printf '%s\n' "$1" > "$Z2K_TEST_INSTALL_CALL"
 printf 'tag=%s\nseq=%s\n' "$1" 150 > "$Z2K_TEST_SYSROOT/etc/z2k/state/installed-release"
 ENGINE
 chmod 755 "$T/payload/usr/sbin/install_release"
-printf '#!/bin/sh\nexit 0\n' > "$T/payload/usr/bin/z2kow"
-chmod 755 "$T/payload/usr/bin/z2kow"
+printf '#!/bin/sh\nexit 0\n' > "$T/payload/usr/bin/z2ow"
+chmod 755 "$T/payload/usr/bin/z2ow"
 for f in utils.sh auto_update.sh; do printf '#!/bin/sh\n' > "$T/payload/usr/lib/z2k/lib/$f"; done
 for f in paths.sh env.sh manifest.sh release_state.sh release.sh recover_boot.sh bootstrap.sh; do
     printf '#!/bin/sh\n' > "$T/payload/usr/lib/z2k/platform/openwrt/$f"
@@ -56,7 +56,7 @@ cp "$REPO/platform/openwrt/arch.sh" "$T/payload/usr/lib/z2k/platform/openwrt/arc
 cp "$REPO/platform/openwrt/tg-rust-targets.tsv" "$T/payload/usr/lib/z2k/platform/openwrt/tg-rust-targets.tsv" || exit 1
 printf '/usr/lib/z2k\n' > "$T/payload/usr/lib/z2k/platform/openwrt/owned-paths.txt"
 tar -czf "$T/openwrt-rootfs.tar.gz" -C "$T/payload" \
-    usr/sbin/install_release usr/bin/z2kow usr/lib/z2k/lib/utils.sh usr/lib/z2k/lib/auto_update.sh \
+    usr/sbin/install_release usr/bin/z2ow usr/lib/z2k/lib/utils.sh usr/lib/z2k/lib/auto_update.sh \
     usr/lib/z2k/platform/openwrt/paths.sh usr/lib/z2k/platform/openwrt/env.sh \
     usr/lib/z2k/platform/openwrt/manifest.sh usr/lib/z2k/platform/openwrt/release_state.sh \
     usr/lib/z2k/platform/openwrt/release.sh usr/lib/z2k/platform/openwrt/recover_boot.sh \
@@ -117,20 +117,20 @@ case "$url" in
             cp "$Z2K_TEST_ARTIFACT" "$dest"
             printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null
         else cp "$Z2K_TEST_ARTIFACT" "$dest"; fi ;;
-    https://raw.githubusercontent.com/t0fox/z2kOW/main/UPDATES.json) exit 19 ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json)
+    https://raw.githubusercontent.com/t0fox/z2ow/main/UPDATES.json) exit 19 ;;
+    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json)
         cp "$Z2K_TEST_PROD_MANIFEST" "$dest" ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json.sig)
+    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig)
         cp "$Z2K_TEST_PROD_SIGNATURE" "$dest" ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/scripts/openwrt/release-keys/*.pub)
+    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*.pub)
         cp "$Z2K_TEST_PUBKEY" "$dest" ;;
-    https://github.com/t0fox/z2kOW/releases/download/*/openwrt-rootfs.tar.gz)
+    https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest"
         if [ "${Z2K_TEST_PROD_BAD_DIRECT:-0}" = 1 ]; then printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null; fi ;;
-    https://ghproxy.net/https://github.com/t0fox/z2kOW/releases/download/*/openwrt-rootfs.tar.gz)
+    https://ghproxy.net/https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest"
         printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null ;;
-    https://gh-proxy.com/https://github.com/t0fox/z2kOW/releases/download/*/openwrt-rootfs.tar.gz)
+    https://gh-proxy.com/https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest" ;;
     *) echo "unexpected URL: $url" >&2; exit 19 ;;
 esac
@@ -199,8 +199,8 @@ assert_not_contains "shared install/update transaction does not print the fresh-
 assert_eq "bootstrap installs only required OpenWrt system dependencies" \
     "update
 add ca-bundle openssl-util jsonfilter curl" "$(cat "$T/apk.log" 2>/dev/null)"
-assert_not_contains "bootstrap contains no z2kOW APK or feed installation" "$INSTALLER" 'z2k-(adapter|webpanel|zapret2-runtime|warp-runtime)|packages\.adb|repositories\.d|apk (add|del).*z2k'
-assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/t0fox/z2kOW/main"'
+assert_not_contains "bootstrap contains no z2ow APK or feed installation" "$INSTALLER" 'z2k-(adapter|webpanel|zapret2-runtime|warp-runtime)|packages\.adb|repositories\.d|apk (add|del).*z2k'
+assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/t0fox/z2ow/main"'
 luci_fixture_assert_unchanged "$SYS" "$_luci_before" "fresh bootstrap preserves LuCI and uhttpd"
 
 # Несовместимая прошивка и нехватка памяти должны завершать проверку до apk,
@@ -278,7 +278,7 @@ python3 - "$T/UPDATES.json" "$T/UPDATES.production.json" <<'PY'
 import json,sys
 source,destination=sys.argv[1:]
 value=json.load(open(source,encoding="utf-8"))
-value["artifact"]["url"]="https://github.com/t0fox/z2kOW/releases/download/openwrt-42e4dfa791bf53314fecbc75919df50fa6739088/openwrt-rootfs.tar.gz"
+value["artifact"]["url"]="https://github.com/t0fox/z2ow/releases/download/openwrt-42e4dfa791bf53314fecbc75919df50fa6739088/openwrt-rootfs.tar.gz"
 with open(destination,"w",encoding="utf-8") as stream:
     json.dump(value,stream,separators=(",",":"))
 PY
@@ -297,8 +297,8 @@ else
     _t_bad "production bootstrap should verify CDN metadata and fall through bad artifact mirrors: $(cat "$T/mirror-out")"
 fi
 assert_eq "verified mirror bootstrap enters install_release" r-87 "$(cat "$T/install-call" 2>/dev/null)"
-assert_contains "bootstrap retries signed manifest through jsDelivr" "$T/wget.log" 'https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json'
-assert_contains "artifact downloader tries direct GitHub first" "$T/wget.log" 'https://github.com/t0fox/z2kOW/releases/download/'
+assert_contains "bootstrap retries signed manifest through jsDelivr" "$T/wget.log" 'https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json'
+assert_contains "artifact downloader tries direct GitHub first" "$T/wget.log" 'https://github.com/t0fox/z2ow/releases/download/'
 assert_contains "artifact downloader rejects first wrong mirror" "$T/wget.log" 'https://ghproxy.net/https://github.com/'
 assert_contains "artifact downloader reaches second mirror" "$T/wget.log" 'https://gh-proxy.com/https://github.com/'
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>z2kOW</title>
+<title>z2ow</title>
 <script>
   /* No-FOUC theme bootstrap — runs before style.css загружается.
      Без него юзер с сохранённой светлой темой увидит мигание тёмной
@@ -50,10 +50,10 @@
   } catch (e) {}
 </script>
 <header class="topbar">
-  <a id="panel-brand" href="#/dashboard" class="brand brand-composite" aria-label="z2kOW">
+  <a id="panel-brand" href="#/dashboard" class="brand brand-composite" aria-label="z2ow">
     <img id="brand-profile-logo" class="brand-profile-logo" src="favicon.svg?v=p-86.24" width="36" height="36" alt="">
-    <span id="brand-wordmark" class="brand-wordmark">z2kOW</span>
-    <svg id="brand-composite-logo" viewBox="571 168 1166 240" width="214" height="44" preserveAspectRatio="xMidYMid meet" role="img" aria-label="z2kOW">
+    <span id="brand-wordmark" class="brand-wordmark">z2ow</span>
+    <svg id="brand-composite-logo" viewBox="571 168 1166 240" width="214" height="44" preserveAspectRatio="xMidYMid meet" role="img" aria-label="z2ow">
       <defs>
         <filter id="ow-logo-word-extract" color-interpolation-filters="sRGB">
           <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.085106 0 0 0 -0.085106" />
@@ -133,7 +133,7 @@
          Значки рисуем свои: панель не тянет ни одного файла извне, и логотипы
          чужих брендов ей ни к чему. Переход — только по клику человека. -->
     <div class="nav-external">
-      <a href="https://github.com/t0fox/z2kOW" target="_blank" rel="noopener noreferrer">
+      <a href="https://github.com/t0fox/z2ow" target="_blank" rel="noopener noreferrer">
         <svg class="nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="9" r="3"/><path d="M6 9v6"/><path d="M18 12v1a4 4 0 0 1-4 4H9"/></svg>
         <span class="nav-label">GitHub</span>
         <svg class="nav-out" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
@@ -169,9 +169,9 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
 <script>
   // Package-owned static profile is the OpenWrt identity source of first
-  // paint. It is independent of /status and falls back to z2kOW.
+  // paint. It is independent of /status and falls back to z2ow.
   (function () {
-    window.__z2kBrandName = "z2kOW";
+    window.__z2kBrandName = "z2ow";
     function label(value) {
       return typeof value === "string" && value.trim().length > 0
         && value.trim().length <= 64 && !/[\u0000-\u001f\u007f]/.test(value)
@@ -226,7 +226,7 @@
         window.__z2kBrandName = name;
         if (typeof window.__z2kRefreshRouteTitle === "function") window.__z2kRefreshRouteTitle();
       })
-      .catch(function () { /* profile is optional; the z2kOW fallback remains usable */ });
+      .catch(function () { /* profile is optional; the z2ow fallback remains usable */ });
   })();
   window.addEventListener("error", function (event) {
     var target = event.target;

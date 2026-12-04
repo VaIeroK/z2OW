@@ -22,7 +22,7 @@ docs/superpowers/plans/2026-09-23-warp-domain-routing.md	997742442a1789c86eca6e3
 docs/superpowers/plans/2026-09-25-warp-foreign-edge-selection.md	dd7055c728b69192b655669a3e7a8104e0f9e0ac	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
 docs/superpowers/specs/2026-09-23-warp-domain-routing-design.md	b1f3151a21ebde9a7089ad95ceae926415fe76c8	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
 docs/superpowers/specs/2026-09-25-warp-foreign-edge-selection-design.md	a8e61f81a602b3f93676f2ee4da9a461a755166d	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
-docs/superpowers/specs/2026-10-02-z2kow-upstream-parity-design.md	469e4d25df61230a473464431ef035064bf2af0c	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
+docs/superpowers/specs/2026-10-02-z2ow-upstream-parity-design.md	469e4d25df61230a473464431ef035064bf2af0c	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
 docs/telegram-call-relay-design-2026-09-21.md	9c60762f3148e474aeed23a576df6a036fc803cc	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
 docs/telegram-reference-comparison-2026-09-21.md	317f9f7307253625cdf203a557068a71b3f46022	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
 docs/telegram-routing-regression-2026-09-22.md	bb13118a6860b915df45d6e7b270b0bc73b6e642	-	RETIRED/HISTORICAL	Retired plan, experiment, or report removed or consolidated during documentation cleanup.
@@ -51,16 +51,22 @@ docs/rollback-telegram-multiwan-2026-09-22.md	ad30cd36882aaf8035fca6263cf9955449
 # p-86.23..p-86.24: переносимые изменения стратегий и DNS учтены; собственные VPS/TG изменения классифицированы отдельно.
 README.md	392981b42ae40daa9672f053908ddd5108c1595e	7dc09706a6fb8d058faa0fdc85e13fd92202a178	OPENWRT RELEVANT	Перенесены актуальные пулы, Discord HTTP/3 и защита обычного DNS; собственные VPS/TG-функции исключены.
 lib/install.sh	92556eca6a09c027550bdd825eb440aa8656c09f	62522c9474ea1de73cf658428f5cd638c7072aed	OPENWRT RELEVANT	Обычный DNS перенаправлен через nftables; ссылки пользовательских стратегий на снятые fake-блобы мигрируются до запуска; VPS-миграции не переносятся.
-docs/telegram-reference-comparison-2026-09-21.md	317f9f7307253625cdf203a557068a71b3f46022	45b42ae38261d0817d3d07f6df22a37fbe94e00f	DOC ONLY	Описание upstream Telegram не переносится в собственную Rust-реализацию z2kOW.
-docs/telegram-transport-field-2026-09-21.md	be218a357a54241ac6e9299564578126a24725a4	126aae53e5befdbba3d64858de1facf6c8496b28	DOC ONLY	Описание upstream Telegram не переносится в собственную Rust-реализацию z2kOW.
+docs/telegram-reference-comparison-2026-09-21.md	317f9f7307253625cdf203a557068a71b3f46022	45b42ae38261d0817d3d07f6df22a37fbe94e00f	DOC ONLY	Описание upstream Telegram не переносится в собственную Rust-реализацию z2ow.
+docs/telegram-transport-field-2026-09-21.md	be218a357a54241ac6e9299564578126a24725a4	126aae53e5befdbba3d64858de1facf6c8496b28	DOC ONLY	Описание upstream Telegram не переносится в собственную Rust-реализацию z2ow.
 vps/RUNBOOK.md	bdaf64602cacbce0a516dab74f46bf3879a0d194	f751a05c388d85589ac2af7edb2837860221f544	DOC ONLY	Инструкции upstream VPS-инфраструктуры не относятся к OpenWrt и не переносятся.
 
 # r-87 / seq 150 / e5d9850802174e6098687f09945cace33afe3a8c: runtime 1.0.6 и DNS health-check адаптированы; VPS/TG не менялись.
 files/z2k-dns-redirect.sh	fb0093bbd7c665487c515eda3c4eb94a33ad5e7a697a45f71a026637aff2853b	2c9dc42b8dd71ec8665c9f225386682a1dc7eae8317d1de119a27e824bd45c80	ADAPTED	Upstream закрепил health-check на локальном резолвере; OpenWrt-проверка уже использует 127.0.0.1, правила остаются на fw4/nftables.
 lib/install.sh	56daf3c6ae62df44eefb94a0fb4fe7cfc6375141250770fdacce5fdcd48c836b	35439d4d8e1f6186087a2390b4904da251935819da91a5249eadf86808d833ef	ADAPTED	Пин общего движка обновлён до v1.0.6-z2k-r0; Keenetic-путь установки не переносится, OpenWrt использует закреплённый runtime archive.
-webpanel/www/index.html	5873df8b2c1a6dcc90e242112f90986932d439b860a43ec0d3d58d3ad52aa492	f037678a4ddd5f7f9d45a7bbc2cc87ff4cc525f4f28ddc5b8f6c3835756be78e	DOC ONLY	Upstream cache-buster r-87 не копируется: версию локальной WebPanel задаёт доверенная сборка z2kOW.
+webpanel/www/index.html	5873df8b2c1a6dcc90e242112f90986932d439b860a43ec0d3d58d3ad52aa492	f037678a4ddd5f7f9d45a7bbc2cc87ff4cc525f4f28ddc5b8f6c3835756be78e	DOC ONLY	Upstream cache-buster r-87 не копируется: версию локальной WebPanel задаёт доверенная сборка z2ow.
 platform/openwrt/runtime-pin	-	-	OPENWRT RELEVANT	Закреплён официальный OpenWrt runtime archive v1.0.6-z2k-r0 с SHA-256, проверенным по опубликованному архиву.
 
 # p-87.1 / seq 151 / fe45485ba4b317cdf77e6be3397260ace60e1d37 уже опубликован отдельно; p-87.2 / seq 152 / 405cf630970784fc92f36f5959ae235ea70d15bb; source range 4b495b7c..5a7f028e.
 # Перенесены QUIC arm 2 и миграция v2, пропущенная миграция пулов v1, общая маркировка SO_MARK, helper-функции classify и проверка диапазона портов; девять Go-бинарников пересобраны.
 # В Rust-контроллер перенесён `enable --if-idle`: он без ожидания берёт общий mutation lock, учитывает активный маркер операции и передаёт lock в lifecycle. Очистка маркера и однострочная нормализация ошибки уже выполняются Rust-контроллером; shell API только передаёт аргумент. Telegram и VPS relay остаются собственными реализациями; VPS-relay, UPDATES.json/signature и upstream cache-buster исключены; p-86.23 остаётся отдельным пропуском.
+
+# p-87.37..p-88.18 / seq 182..196: 5031b082b3c9b1554b752fd8c30a3aa9ba71ad64..ff4970c945021f2a146a51f3bf36109c933aff87
+README.md	9e9feb145cc83837915b389e5407136002dc50c5	21e1493d207b97ce34a4ec82003f32f463fe1859	ADAPTED	Обновлены режимы YouTube и Google Play, OpenWrt CLI и сортировка стратегий по возрасту.
+docs/cli.md	-	b5033380e0b9aa2d312ff8f1d234ae910719d32a	ADAPTED	Применимые операции описаны в README и документации выпуска для z2ow, с учётом procd и схемы установки OpenWrt.
+docs/user-guide.md	-	aa520f54b2cec3a50351ead7b990724f4d342b33	ADAPTED	Видеорежимы и DNS сверены с OpenWrt. Команды Entware, NDM и общей зачистки не применяются к жизненному циклу z2ow.
+docs/strategies.md	-	6ab36faf9068b45a073c31a215a2823cd0f5fb7a	ADAPTED	Поведение видеопулов и сортировку по возрасту описывает существующий раздел README.

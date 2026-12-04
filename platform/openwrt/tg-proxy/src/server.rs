@@ -413,7 +413,7 @@ mod transparent_listener_tests {
     #[tokio::test]
     async fn server_implicitly_starts_in_transparent_mode_and_stops() {
         let state_dir =
-            std::env::temp_dir().join(format!("z2kow-server-cf-domains-{}", std::process::id()));
+            std::env::temp_dir().join(format!("z2ow-server-cf-domains-{}", std::process::id()));
         let cache_path = state_dir.join("telegram-cf-domains.json");
         let dc_map_path = state_dir.join("telegram-dc-map.json");
         let config = Config::try_from_cli_line(&format!(

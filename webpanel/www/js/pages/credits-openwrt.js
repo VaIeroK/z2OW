@@ -4,7 +4,7 @@ import { renderCredits } from "./credits.js";
 
 function renderLocalCredits() {
   if (!Array.isArray(openwrtCredits) || openwrtCredits.length === 0) {
-    return '<p class="credits-openwrt__empty" data-credit-empty>Участники появятся здесь после подтверждённого вклада в z2kOW на OpenWrt.</p>';
+    return '<p class="credits-openwrt__empty" data-credit-empty>Участники появятся здесь после подтверждённого вклада в z2ow на OpenWrt.</p>';
   }
 
   const cards = openwrtCredits.map(credit => {
@@ -21,7 +21,7 @@ function renderLocalCredits() {
 
   return cards
     ? `<div class="credits-grid openwrt-credits-grid">${cards}</div>`
-    : '<p class="credits-openwrt__empty" data-credit-empty>Участники появятся здесь после подтверждённого вклада в z2kOW на OpenWrt.</p>';
+    : '<p class="credits-openwrt__empty" data-credit-empty>Участники появятся здесь после подтверждённого вклада в z2ow на OpenWrt.</p>';
 }
 
 export function renderCreditsPage() {
@@ -33,14 +33,14 @@ export function renderCreditsPage() {
   $app.innerHTML = `
     <h1 class="page-title">Благодарности</h1>
     <section class="card credits-openwrt" id="credits-openwrt" aria-labelledby="credits-openwrt-title">
-      <h2 class="credits-openwrt__title" id="credits-openwrt-title">z2kOW / OpenWrt</h2>
-      <p class="credits-intro">Люди, которые помогают тестировать и поддерживать z2kOW на OpenWrt.</p>
+      <h2 class="credits-openwrt__title" id="credits-openwrt-title">z2ow / OpenWrt</h2>
+      <p class="credits-intro">Люди, которые помогают тестировать и поддерживать z2ow на OpenWrt.</p>
       ${renderLocalCredits()}
     </section>
     <details class="credits-upstream" id="credits-upstream">
       <summary class="btn btn-secondary">Upstream z2k / Keenetic</summary>
       <div class="credits-upstream__body">
-        <p class="credits-upstream__description">Благодарности оригинального проекта z2k. Указанные здесь тестирование и вклад относятся к upstream/Keenetic и не означают тестирование z2kOW на OpenWrt.</p>
+        <p class="credits-upstream__description">Благодарности оригинального проекта z2k. Указанные здесь тестирование и вклад относятся к upstream/Keenetic и не означают тестирование z2ow на OpenWrt.</p>
         <div data-upstream-grid></div>
       </div>
     </details>

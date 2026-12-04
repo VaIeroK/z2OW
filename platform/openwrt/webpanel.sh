@@ -27,7 +27,7 @@ z2k_ow_payload_tag() {
     z2k_ow_release_state_payload_tag "${Z2K_OW_INSTALLED_RELEASE_FILE:-${Z2K_STATE:-/etc/z2k/state}/installed-release}"
 }
 
-wp_brand_json() { printf '"brand":{"name":"z2kOW","subtitle":"OpenWrt edition","logo":"/assets/openwrt/logo.png","favicon":"/assets/openwrt/favicon.svg","theme":"/assets/openwrt/theme.css"}'; }
+wp_brand_json() { printf '"brand":{"name":"z2ow","subtitle":"OpenWrt edition","logo":"/assets/openwrt/logo.png","favicon":"/assets/openwrt/favicon.svg","theme":"/assets/openwrt/theme.css"}'; }
 
 # The panel helper is part of the same release tree as the CGI and static bytes.
 [ -f "${Z2K_ROOT:-/usr/lib/z2k}/platform/openwrt/panel.sh" ] && \
@@ -104,7 +104,7 @@ wp_panel_render() {
     port=$(cat "$WP_SETTINGS_DIR/port" 2>/dev/null | tr -dc '0-9')
     [ -n "$port" ] || port="$WP_PORT_DEFAULT"
     case "$port" in
-        80|443) echo "порт $port принадлежит LuCI и не может использоваться панелью z2kOW" >&2; return 1 ;;
+        80|443) echo "порт $port принадлежит LuCI и не может использоваться панелью z2ow" >&2; return 1 ;;
     esac
     bind=$(cat "$WP_SETTINGS_DIR/bind" 2>/dev/null | tr -d ' \t\r\n')
     if [ -z "$bind" ]; then

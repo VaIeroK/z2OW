@@ -62,7 +62,7 @@ const statusFixture = {
   ok: true, installed: 'p-86.1', running: true, service: 'active', platform: 'openwrt',
   toggles: {
     game_warp: '0', category_youtube: '1', category_rkn: '1', category_discord_voice: '1',
-    gv_preflight: '0', yt_quic_off: '0', gv_subst: '0', quic_off: '0',
+    gv_preflight: '0', yt_quic_off: '0', quic_off: '0',
     customd: '0', dynamic_ttl: '1',
     ppe: '1', auto_update: '1', autohostlist: '0', fastroute: '0', dns_redirect: '0',
     fastroute_available: '0', flowoffload: 'hardware',
@@ -218,7 +218,7 @@ const server = http.createServer(async (req, res) => {
                 : endpoint === 'product/update/check'
                   ? { ok: true, installed: 'v0.1.1', latest: 'v0.1.3', update_available: true, skipped_releases: 2 }
                   : endpoint === 'product/update/info'
-                    ? { product: 'z2kOW', schema: 2, channel: 'stable', version: '0.1.3', history: [{
+                    ? { product: 'z2ow', schema: 2, channel: 'stable', version: '0.1.3', history: [{
                       tag: 'v0.1.3', changelog: { new: ['Подписанное обновление продукта'], fixed: ['Rollback после сбоя'], changed: [] },
                     }, {
                       tag: 'v0.1.2', changelog: { new: [], fixed: ['Исправление из пропущенного выпуска'], changed: [] },
@@ -256,7 +256,7 @@ const server = http.createServer(async (req, res) => {
                             ] }
                             : endpoint === 'diag'
                               ? { ok: true, diag: [
-                                '=== Диагностика z2kOW ===',
+                                '=== Диагностика z2ow ===',
                                 'Проверка маршрутизации и локальных сетевых служб',
                                 'Необработанная строка для проверки горизонтальной прокрутки: ' + 'abcdefghijklmnopqrstuvwxyz0123456789'.repeat(5),
                                 ...Array.from({ length: 48 }, (_, index) => `log[${String(index + 1).padStart(2, '0')}] dnsmasq[${1000 + index}]: upstream probe completed; resolver=192.0.2.${(index % 200) + 1}; elapsed=${12 + index}ms`),
@@ -1374,7 +1374,7 @@ function assertSwitchVisuals(visuals, expected, label) {
 }
 
 async function runSwitchVisualTests() {
-  const switchKeys = ['category_youtube', 'category_rkn', 'category_discord_voice', 'gv_preflight', 'yt_quic_off', 'gv_subst', 'quic_off', 'customd',
+  const switchKeys = ['category_youtube', 'category_rkn', 'category_discord_voice', 'gv_preflight', 'yt_quic_off', 'quic_off', 'customd',
     'dynamic_ttl', 'ppe', 'fastroute', 'auto_update', 'autohostlist'];
   const values = state => Object.fromEntries(switchKeys.map(key => [key, state[key] || '0']));
   const allOn = values(Object.fromEntries(switchKeys.map(key => [key, '1'])));
@@ -1918,7 +1918,7 @@ try {
     `${appearance}: the bottom collapse row remains in the visible rail`);
     assert.equal(await page.locator('#sidebar-collapse').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#nav .nav-external a').first().getAttribute('href'),
-      'https://github.com/t0fox/z2kOW', `${appearance}: footer points to our repository`);
+      'https://github.com/t0fox/z2ow', `${appearance}: footer points to our repository`);
     assert.equal(await page.locator('#menu-shell.mm-ocd.mm-ocd--left > .mm-ocd__content > #nav').count(), 1,
       'navigation uses the observed Lolz off-canvas shell/content structure');
     assert.equal(await page.locator('#menu-shell > #menu-backdrop.mm-ocd__backdrop').count(), 1,
@@ -1942,21 +1942,21 @@ try {
     assert.match(await payloadUpdateBanner.innerText(), /z2k p-86\.1 актуален/,
       'the single update banner shows the upstream engine release');
     assert.equal(await page.locator('#product-update-card').count(), 0,
-      'the dashboard has no separate z2kOW update card');
+      'the dashboard has no separate z2ow update card');
     assert.equal(await page.locator('#upd-history-link').innerText(), 'История обновлений');
     assert.equal(await page.locator('#upd-reinstall').innerText(), 'Переустановить p-86.1');
     assert.equal(await page.locator('#upd-recheck').count(), 0,
       'a healthy OpenWrt release has one manual version action instead of a competing check button');
     assert.equal(await page.locator('#upd-apply').count(), 0,
       'current release exposes a check action, not a second update system');
-    assert.equal(await page.title(), 'z2kOW · Дашборд');
-    assert.equal(await lockup.getAttribute('aria-label'), 'z2kOW — OpenWrt edition');
+    assert.equal(await page.title(), 'z2ow · Дашборд');
+    assert.equal(await lockup.getAttribute('aria-label'), 'z2ow — OpenWrt edition');
     assert.equal(await lockup.locator('#brand-composite-logo').count(), 1, 'exactly one composite logo exists');
     assert.equal(await page.locator('#brand-composite-logo').count(), 1, 'the whole document contains one composite logo');
     assert.equal(await lockup.locator('#brand-composite-logo').isVisible(), true, `${appearance}: composite logo is visible`);
     assert.equal(await lockup.locator('#brand-profile-logo').isVisible(), false, `${appearance}: opaque fallback image is hidden`);
     assert.equal(await lockup.locator('.brand-wordmark').isVisible(), false, `${appearance}: duplicate text lockup is hidden`);
-    assert.equal(await lockup.locator('.brand-wordmark').textContent(), 'z2kOW', 'generic fallback text remains available');
+    assert.equal(await lockup.locator('.brand-wordmark').textContent(), 'z2ow', 'generic fallback text remains available');
     assert.doesNotMatch(await lockup.innerText(), /keenetic|antidpi|openwrt edition/i);
     const brandRender = await lockup.evaluate(node => {
       const brand = node.getBoundingClientRect();
@@ -2008,9 +2008,9 @@ try {
       `${appearance}: cropped artwork preserves its intrinsic proportions without stretching`);
     assert.equal(logoRender.background, 'rgba(0, 0, 0, 0)', `${appearance}: logo has a transparent background`);
     assert.equal(logoRender.ink, appearance === 'light' ? 'rgb(24, 38, 37)' : 'rgb(214, 214, 214)',
-      `${appearance}: z2k lettering follows the theme ink`);
+      `${appearance}: z2 lettering follows the theme ink`);
     assert.equal(logoRender.accent, appearance === 'light' ? 'rgb(8, 122, 112)' : 'rgb(0, 186, 120)',
-      `${appearance}: OW and the mark follow the green theme accent`);
+      `${appearance}: ow and the mark follow the green theme accent`);
     const visibleInk = await lockup.locator('#brand-composite-logo').evaluate(async node => {
       const source = new Image();
       source.src = node.querySelector('[data-brand-source]').getAttribute('href');
@@ -2120,7 +2120,7 @@ try {
     assert.ok(Math.abs(desktopFrame.appY - 58) < 1,
       `the main column begins directly below the enlarged 58 px header (${JSON.stringify(desktopFrame)})`);
     assert.ok(Math.abs(desktopFrame.brandX - desktopFrame.firstMenuItemX) < 1,
-      `the z2kOW lockup aligns with the first sidebar item (${JSON.stringify(desktopFrame)})`);
+      `the z2ow lockup aligns with the first sidebar item (${JSON.stringify(desktopFrame)})`);
     assert.ok(Math.abs(desktopFrame.brandY - (58 - 51.05) / 2) < 1
       && Math.abs(desktopFrame.brandWidth - 248) < 1 && Math.abs(desktopFrame.brandHeight - 51.05) < 1,
     `the clickable brand box fits the enlarged 248×51 lockup centered in the 58 px topbar (${JSON.stringify(desktopFrame)})`);
@@ -3291,9 +3291,9 @@ try {
   await blocked.route('**/assets/openwrt/**', route => route.abort('blockedbyclient'));
   await blocked.goto(base + '/#/dashboard');
   await waitForRenderedRoute(blocked, 'dashboard');
-  assert.equal(await blocked.title(), 'z2kOW · Дашборд');
+  assert.equal(await blocked.title(), 'z2ow · Дашборд');
   assert.equal(await blocked.locator('#panel-brand .brand-profile-logo').isVisible(), true);
-  assert.equal(await blocked.locator('#panel-brand .brand-wordmark').innerText(), 'z2kOW');
+  assert.equal(await blocked.locator('#panel-brand .brand-wordmark').innerText(), 'z2ow');
   assert.equal(await blocked.locator('#brand-composite-logo').isVisible(), false);
   assert.doesNotMatch(await blocked.locator('#panel-brand').innerText(), /keenetic|antidpi/i);
   assert.ok(blockedResourceFailures.some(item => item.path.endsWith('/js/core/identity.js')
@@ -3382,7 +3382,7 @@ try {
   const mobileTriggerBox = await mobile.locator('#menu-toggle').boundingBox();
   const mobileBrandBox = await mobile.locator('#panel-brand').boundingBox();
   const mobileThemeBox = await mobile.locator('.theme-toggle').boundingBox();
-  assert.ok(mobileTriggerBox.x < mobileBrandBox.x, 'the mobile menu button sits to the left of the z2kOW mark');
+  assert.ok(mobileTriggerBox.x < mobileBrandBox.x, 'the mobile menu button sits to the left of the z2ow mark');
   assert.ok(mobileThemeBox && mobileThemeBox.x >= 0 && mobileThemeBox.x + mobileThemeBox.width <= 390
     && mobileThemeBox.height >= 44,
   `the mobile theme actions stay visible on the right with touch-sized controls (${JSON.stringify(mobileThemeBox)})`);

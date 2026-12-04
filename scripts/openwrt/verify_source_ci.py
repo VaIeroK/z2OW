@@ -86,7 +86,7 @@ def fetch_workflow_runs(repository: str, source_sha: str, token: str) -> list[di
         request = Request(url, headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
-            "User-Agent": "z2kOW-release-ci-verifier",
+            "User-Agent": "z2ow-release-ci-verifier",
             "X-GitHub-Api-Version": "2022-11-28",
         })
         try:

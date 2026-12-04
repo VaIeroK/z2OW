@@ -1,4 +1,4 @@
-use z2kow_tg_transparent::limits::{auto_max_connections, soft_nofile_limit};
+use z2ow_tg_transparent::limits::{auto_max_connections, soft_nofile_limit};
 
 /// Минимум подключений при очень низком лимите файловых дескрипторов.
 const MIN_MAX_CONNECTIONS: usize = 4;

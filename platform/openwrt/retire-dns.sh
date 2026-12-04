@@ -13,7 +13,7 @@ _fw4_bin="${Z2K_DNS_RETIRE_FW4_BIN:-fw4}"
 _lookup_bin="${Z2K_DNS_RETIRE_NSLOOKUP_BIN:-nslookup}"
 _upstream='127.0.0.1#5353'
 _key='dhcp.@dnsmasq[0]'
-_warn() { printf 'z2kow: old DNS cleanup: %s\n' "$*" >&2; }
+_warn() { printf 'z2ow: old DNS cleanup: %s\n' "$*" >&2; }
 _uci() { "$_uci_bin" -q "$@"; }
 _get() { _uci get "$1" 2>/dev/null; }
 _snapshot() { sed -n "s/^$2=//p" "$1" | sed -n '1p'; }

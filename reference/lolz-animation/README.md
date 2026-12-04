@@ -4,7 +4,7 @@ This folder records a browser/CDP inspection of the public pages [https://lolz.t
 
 The requested target was not narrowed to one named UI effect. This research covers the homepage's observed menu and card-hover motion plus motion code and conditional states in its shared/homepage resources, and the market homepage's measured card styling plus effects defined in its market resources. It does **not** claim to inventory every route or every feature of the whole Lolzteam platform. [ANIMATION-INVENTORY.md](ANIMATION-INVENTORY.md) and [MARKET-ANIMATION-INVENTORY.md](MARKET-ANIMATION-INVENTORY.md) separate live-observed motion from code-defined or conditional effects.
 
-The companion [z2kOW WebPanel design pass](WEBPANEL-DESIGN-PASS.md) records how the measured geometry, typography, surfaces and drawer state transitions were carried into the WebPanel. The original Lolz resources and extracted demo remain unchanged; the panel uses a local implementation with its own focus and route handling.
+The companion [z2ow WebPanel design pass](WEBPANEL-DESIGN-PASS.md) records how the measured geometry, typography, surfaces and drawer state transitions were carried into the WebPanel. The original Lolz resources and extracted demo remain unchanged; the panel uses a local implementation with its own focus and route handling.
 
 ## Capture identity and viewport
 
@@ -185,6 +185,6 @@ Supporting raw resources from the same public builds are retained in the folders
 
 - `extracted/animation.css` contains only the drawer shell, panel, backdrop and the source-derived size/easing values.
 - `extracted/animation.js` contains the minimal MmenuLight DOM setup/open/close behavior and the observed click binding. It adds `.no-scroll` during setup, matching the source initialization; the click handler does not toggle that class. The separate trigger-housekeeping window listener and other application behavior are omitted.
-- This drawer can be moved 1:1 at the CSS/state-machine level if z2kOW keeps the same `.mm-ocd` DOM shape and state classes. The observed panel/backdrop transitions need no image/font assets. The exact source bundles are preserved for checking any future port.
+- This drawer can be moved 1:1 at the CSS/state-machine level if z2ow keeps the same `.mm-ocd` DOM shape and state classes. The observed panel/backdrop transitions need no image/font assets. The exact source bundles are preserved for checking any future port.
 - LikeBurst's visual CSS/keyframes can be ported separately, but the original JS depends on Lolzteam reaction controls, rate-limiting and confetti hooks; it is not the menu extraction and was not activated in this study.
 - The preserved source bundles and extracted reference demo remain unmodified research artifacts. The measured page shell, Inter font files, and menu dimensions/states/timing are implemented in the WebPanel theme and chrome layer; the original Lolz application bundles are not shipped with the panel.

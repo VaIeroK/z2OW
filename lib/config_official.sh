@@ -57,13 +57,6 @@ generate_nfqws2_opt_from_strategies() {
     local quic_off yt_quic_off
     quic_off=$(safe_config_read Z2K_QUIC_OFF "${ZAPRET2_DIR:-/opt/zapret2}/config" 0)
     yt_quic_off=$(safe_config_read Z2K_YT_QUIC_OFF "${ZAPRET2_DIR:-/opt/zapret2}/config" 0)
-    local gv_subst
-    gv_subst=$(safe_config_read Z2K_GV_SUBST "${ZAPRET2_DIR:-/opt/zapret2}/config" 0)
-    [ "$gv_subst" = 1 ] || gv_subst=0
-    local gv_preflight gv_preflight_step="" preflight_lua_file
-    gv_preflight=$(safe_config_read Z2K_GV_SERVER_REPLY2 "${ZAPRET2_DIR:-/opt/zapret2}/config" 0)
-    [ "$gv_preflight" = 1 ] || gv_preflight=0
-    preflight_lua_file="${Z2K_LUA_DIR:-${ZAPRET2_DIR:-/opt/zapret2}/lua}/z2k-preflight.lua"
     local custom_strats_dir="${Z2K_EXTRA_STRATEGIES_RUNTIME:-$lists_dir/custom-strategies}"
 
     # Режим Austerusj (all_tcp443.conf) СНЯТ 2026-08-04. Пункт меню, которым его
@@ -1607,6 +1600,76 @@ generate_nfqws2_opt_from_strategies() {
     # Legacy Z2K_CF_EXTRA_CHECK values are intentionally ignored. TCP16 uses
     # the measured-line gate and z2k_sni_pick above, independently of this.
 
+    # Проверка DPI отдельным соединением перед настоящим (lua/z2k-preflight.lua).
+    #
+    # Зачем отдельный шаг. С конца октября 2026 часть зарубежных адресов
+    # googlevideo режется ПО ОТВЕТУ СЕРВЕРА: соединение встаёт, ClientHello
+    # уходит, ServerHello не приходит. Плечи тут бессильны — подделывать и
+    # расщеплять нечего, DPI смотрит не на запрос клиента. Движок проходит
+    # проверку своим соединением и отдаёт клиенту чистое; плечи остаются на
+    # своих местах и работают после передачи, потому что блок по ИМЕНИ
+    # (например play.google.com) шаг не снимает.
+    #
+    # Значения — те, с которыми шаг прошёл проверку на живой линии 06–07.11.2026
+    # (19 из 19 соединений с ответом сервера, медиана передачи клиенту 0,42 с).
+    # На одной линии: подбор на других не проводился.
+    #
+    # Шаг ставится ПЕРВЫМ инстансом профиля и ДО его позиционных --in-range/
+    # --out-range: своего окна перехвата (a/a — весь поток) ему нужно ровно на
+    # время пробы, а дальше идут родные диапазоны пула, и ротатор с плечами
+    # получает их неизменными.
+    inject_z2k_preflight() {
+        local _t _out="" _done=0
+        # Выключатель или отсутствующий файл: строка профиля остаётся ровно
+        # такой, какой была до появления шага.
+        [ -n "$Z2K_PREFLIGHT_STEP" ] || { printf '%s' "$1"; return 0; }
+        set -f
+        for _t in $1; do
+            if [ "$_done" = "0" ]; then
+                case "$_t" in
+                    --in-range=*|--out-range=*|--payload=*|--lua-desync=*)
+                        _out="${_out:+$_out }$Z2K_PREFLIGHT_STEP"
+                        _done=1
+                        ;;
+                esac
+            fi
+            _out="${_out:+$_out }$_t"
+        done
+        set +f
+        # Профиль без единого позиционного аргумента: шаг всё равно обязан
+        # попасть в строку, иначе выключатель включён, а механизма нет.
+        [ "$_done" = "1" ] || _out="${_out:+$_out }$Z2K_PREFLIGHT_STEP"
+        printf '%s' "$_out"
+    }
+    local Z2K_GV_SERVER_REPLY2 Z2K_PREFLIGHT_STEP=""
+    Z2K_GV_SERVER_REPLY2=$(safe_config_read "Z2K_GV_SERVER_REPLY2" "${ZAPRET2_DIR:-/opt/zapret2}/config" "0")
+    # Файл проверяем на существование так же, как у z2k_sni_pick: инстанс,
+    # чьей функции нет в движке, валит его в error() на каждом пакете профиля.
+    if [ "$Z2K_GV_SERVER_REPLY2" = "1" ] && [ "$category_youtube" != 0 ] \
+       && [ -f "${Z2K_LUA_DIR:-${ZAPRET2_DIR:-/opt/zapret2}/lua}/z2k-preflight.lua" ]; then
+        # Повторный SYN поддерживается в OpenWrt через IPv4 masquerade.
+        # Обрыв начала в 58983 был на разрезанной пробе; посылаем ClientHello целиком.
+        Z2K_PREFLIGHT_STEP="--in-range=a --out-range=a --payload=all --lua-desync=z2k_preflight:pos=none:pieces=1:keepts:sni=www.google.com:timeout=4"
+    fi
+
+    # При известном SNI кэш YouTube должен попасть в yt_tcp даже на общем
+    # с googlevideo IP или со старой строкой c.youtube.com в списке YT_GV.
+    if [ "$Z2K_REFACTOR_PHASE3" != "1" ] && [ "$category_youtube" != 0 ]; then
+        add_hostlist_line "${extra_strats_dir}/TCP/YT/List.txt" "$wl_excl --hostlist-domains=c.youtube.com $youtube_tcp --new"
+    fi
+
+    # DNS addresses identify Google video/Play in either profile layout.
+    local gv_ip_tcp
+    gv_ip_tcp=$(inject_z2k_preflight "$youtube_gv_tcp")
+    # Отдельный профиль с IP нужен до появления SNI. Исключения по имени
+    # проверяет DNS-наблюдатель до публикации адреса.
+    if [ -n "$Z2K_PREFLIGHT_STEP" ]; then
+        if z2k_gvsub_ensure_ipfile && [ -s "$Z2K_GVSUB_IPS" ]; then
+            add_hostlist_line "${extra_strats_dir}/TCP/YT_GV/List.txt" "--ipset=$Z2K_GVSUB_IPS $gv_ip_tcp --new"
+        else
+            echo "Не удалось подготовить список адресов $Z2K_GVSUB_IPS" >&2
+        fi
+    fi
     # Phase 3 merge: YouTube + googlevideo collapsed to a single google_tls
     # profile. Hostlist triggers OR — hostlist=YT/List.txt ∪ hostlist-domains=
     # googlevideo.com (confirmed by hostlist.c:262-281). Circular pins per-SLD
@@ -1640,39 +1703,18 @@ generate_nfqws2_opt_from_strategies() {
         merged_google_tls="$merged_google_tls $gv_strategies_only"
         add_hostlist_line "${extra_strats_dir}/TCP/YT/List.txt" "$wl_excl --hostlist=${extra_strats_dir}/TCP/YT/List.txt --hostlist=${extra_strats_dir}/TCP/YT_GV/List.txt $merged_google_tls --new"
     else
-        # Проверка отдельным соединением работает только в профиле Googlevideo.
-        # IPv6 оставлен выключенным до проверки маркировки и NAT на OpenWrt.
-        if [ "$gv_preflight" = 1 ] && [ "$category_youtube" != 0 ] \
-            && [ -f "$preflight_lua_file" ]; then
-            gv_preflight_step="--in-range=a --out-range=a --payload=all --lua-desync=z2k_preflight:pos=none:pieces=6:open=2:openwin=32:keepts:sni=www.google.com:timeout=4"
-        fi
-        if [ -n "$gv_preflight_step" ]; then
-            local gv_preflight_profile="" _gvt _gvdone=0 _gv_noglob=0
-            case $- in *f*) _gv_noglob=1 ;; *) set -f ;; esac
-            for _gvt in $youtube_gv_tcp; do
-                if [ "$_gvdone" = 0 ]; then
-                    case "$_gvt" in
-                        --in-range=*|--out-range=*|--payload=*|--lua-desync=*)
-                            gv_preflight_profile="${gv_preflight_profile:+$gv_preflight_profile }$gv_preflight_step"
-                            _gvdone=1
-                            ;;
-                    esac
-                fi
-                gv_preflight_profile="${gv_preflight_profile:+$gv_preflight_profile }$_gvt"
-            done
-            [ "$_gvdone" = 1 ] || gv_preflight_profile="${gv_preflight_profile:+$gv_preflight_profile }$gv_preflight_step"
-            [ "$_gv_noglob" = 1 ] || set +f
-            youtube_gv_tcp="$gv_preflight_profile"
-        fi
         # YouTube GV — dedicated hostlist (extra_strats/TCP/YT_GV/List.txt,
-        # содержит googlevideo.com и c.youtube.com → match видеосерверов.
-        # GV должен идти первым: его поддомены вложены в youtube.com.
-        local gv_ipset=""
-        if [ "$gv_subst" = 1 ] && [ "$category_youtube" != 0 ]; then
-            z2k_gvsub_ensure_ipfile
-            gv_ipset="--ipset=$Z2K_GVSUB_IPS"
-        fi
-        add_hostlist_line "${extra_strats_dir}/TCP/YT_GV/List.txt" "$wl_excl --hostlist=${extra_strats_dir}/TCP/YT_GV/List.txt $gv_ipset $youtube_gv_tcp --new"
+        # содержит googlevideo.com → match поддоменов: rr1-rr9,
+        # manifest, и т.д.). Расширяется добавлением строк в файл.
+        #
+        # Проверка DPI отдельным соединением (lua/z2k-preflight.lua) — ТОЛЬКО
+        # здесь. Класс блока свой: адрес режется по ОТВЕТУ сервера, плечи на него
+        # не действуют (все 39 плеч пула дали 0 на таких адресах, замер
+        # 06.11.2026). В merge-режиме (Z2K_REFACTOR_PHASE3=1) шага нет: там
+        # googlevideo живёт одним профилем с остальным ютубом, и шаг применялся
+        # бы к именам, которым он не нужен.
+        youtube_gv_tcp=$(inject_z2k_preflight "$youtube_gv_tcp")
+        add_hostlist_line "${extra_strats_dir}/TCP/YT_GV/List.txt" "$wl_excl --hostlist=${extra_strats_dir}/TCP/YT_GV/List.txt $gv_ip_tcp --new"
         add_hostlist_line "${extra_strats_dir}/TCP/YT/List.txt" "$wl_excl --hostlist-exclude=${extra_strats_dir}/TCP/YT_GV/List.txt --hostlist=${extra_strats_dir}/TCP/YT/List.txt $youtube_tcp --new"
     fi
 
@@ -1685,9 +1727,26 @@ generate_nfqws2_opt_from_strategies() {
     # Порядок списков значения не имеет (движок объединяет), но ютубовский стоит
     # первым намеренно: так видно, что профиль вырос из него, а не появился из
     # ниоткуда.
-    # QUIC мимо обхода: не пропускаем Initial, чтобы приложения сразу
-    # переходили на TCP. Whitelist и выключенную категорию YouTube сохраняем.
-    local quic_drop="--filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=drop --new"
+    # QUIC мимо обхода: тумблеры «YouTube без QUIC» (Z2K_YT_QUIC_OFF) и «Весь
+    # QUIC через TCP» (Z2K_QUIC_OFF). Initial к серверу не уходит, а клиент
+    # получает отказ (lua/z2k-quic-reject.lua: ICMP «порт недоступен» от имени
+    # сервера) и сразу идёт по TCP, где работают плечи и обход видео. Тихий drop
+    # здесь стоял до 16.11.2026 и ничего не давал: для клиента он неотличим от
+    # блокировки QUIC провайдером — клиент так же ждёт и повторяет Initial, а
+    # повторы после окна очереди уходили мимо движка. Без lua-файла (патч ещё не
+    # доехал) остаётся прежний drop. Профиль стоит ПЕРЕД профилем QUIC: движок
+    # берёт первый подходящий. Исключения (whitelist, выключенный YouTube) не
+    # трогаем — wl_excl. Оба по умолчанию выключены.
+    local quic_off yt_quic_off
+    quic_off=$(safe_config_read "Z2K_QUIC_OFF" "${ZAPRET2_DIR:-/opt/zapret2}/config" "0")
+    yt_quic_off=$(safe_config_read "Z2K_YT_QUIC_OFF" "${ZAPRET2_DIR:-/opt/zapret2}/config" "0")
+    local quic_refuse="drop"
+    if [ -f "${Z2K_LUA_DIR:-${ZAPRET2_DIR:-/opt/zapret2}/lua}/z2k-quic-reject.lua" ]; then
+        quic_refuse="z2k_quic_reject"
+    elif [ "$quic_off" = "1" ] || [ "$yt_quic_off" = "1" ]; then
+        echo "WARN: lua/z2k-quic-reject.lua отсутствует — QUIC выкидывается без отказа" 1>&2
+    fi
+    local quic_drop="--filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=$quic_refuse --new"
     if [ "$quic_off" = "1" ]; then
         nfqws2_opt_lines="$nfqws2_opt_lines$wl_excl $quic_drop\\n"
     elif [ "$yt_quic_off" = "1" ] && [ "$category_youtube" != 0 ] \
@@ -2134,7 +2193,7 @@ create_official_config() {
     # Apply active WARP lists to decapsulated WireGuard-server clients only
     # when explicitly enabled; preserve this opt-in across regeneration.
     local saved_Z2K_WARP_WDTT="0"
-    local saved_Z2K_QUIC_OFF="0" saved_Z2K_YT_QUIC_OFF="0" saved_Z2K_GV_SUBST="0" saved_Z2K_GV_SERVER_REPLY2="0"
+    local saved_Z2K_QUIC_OFF="0" saved_Z2K_YT_QUIC_OFF="0" saved_Z2K_GV_SERVER_REPLY2="0"
     # Час ночного автообновления (issue #60). Читается планировщиком
     # (files/z2k-scheduler.sh), ставится в панели: «Режимы» → Автообновление.
     local saved_Z2K_AU_HOUR="02"
@@ -2197,8 +2256,6 @@ create_official_config() {
         case "$saved_Z2K_QUIC_OFF" in 0|1) ;; *) saved_Z2K_QUIC_OFF=0 ;; esac
         saved_Z2K_YT_QUIC_OFF=$(safe_config_read "Z2K_YT_QUIC_OFF" "$config_file" "0")
         case "$saved_Z2K_YT_QUIC_OFF" in 0|1) ;; *) saved_Z2K_YT_QUIC_OFF=0 ;; esac
-        saved_Z2K_GV_SUBST=$(safe_config_read "Z2K_GV_SUBST" "$config_file" "0")
-        case "$saved_Z2K_GV_SUBST" in 0|1) ;; *) saved_Z2K_GV_SUBST=0 ;; esac
         saved_Z2K_GV_SERVER_REPLY2=$(safe_config_read "Z2K_GV_SERVER_REPLY2" "$config_file" "0")
         case "$saved_Z2K_GV_SERVER_REPLY2" in 0|1) ;; *) saved_Z2K_GV_SERVER_REPLY2=0 ;; esac
         saved_Z2K_TIKTOK_FEED_ENABLED=$(safe_config_read "Z2K_TIKTOK_FEED_ENABLED" "$config_file" "0")
@@ -2323,8 +2380,8 @@ NFQWS2_ENABLE=1
 # попадают в NFQUEUE вовсе, и расщепить их нечем: см. профиль wa_noise.
 NFQWS2_PORTS_TCP="80,443,2053,2083,2087,2096,5222,8443"
 
-# UDP-порты очереди NFQWS2; каждый профиль дополнительно ограничен своим --filter-udp/--filter-l7.
-NFQWS2_PORTS_UDP="443,50000-50100,1400,3478-3481,5349,19294-19344,590-600,49152-65535"
+# UDP ports to process (will be filtered by --filter-udp in NFQWS2_OPT)
+NFQWS2_PORTS_UDP="443,50000-50100,1400,3478-3481,5349,19294-19344"
 
 # Discord voice/STUN: KEEPALIVE DISABLED (empty) — по канону bol-van.
 # Раньше (2026-06-11) на discord-портах connbytes-лимит снимался (keepalive),
@@ -2627,7 +2684,6 @@ Z2K_PANEL_AUTH=${saved_Z2K_PANEL_AUTH}
 Z2K_AUTO_UPDATE_ENABLED=${saved_Z2K_AUTO_UPDATE_ENABLED}
 Z2K_YT_QUIC_OFF=${saved_Z2K_YT_QUIC_OFF}
 Z2K_QUIC_OFF=${saved_Z2K_QUIC_OFF}
-Z2K_GV_SUBST=${saved_Z2K_GV_SUBST}
 Z2K_GV_SERVER_REPLY2=${saved_Z2K_GV_SERVER_REPLY2}
 Z2K_TIKTOK_FEED_ENABLED=${saved_Z2K_TIKTOK_FEED_ENABLED}
 Z2K_TIKTOK_MODE=${saved_Z2K_TIKTOK_MODE}

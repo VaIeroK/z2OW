@@ -42,7 +42,7 @@ def fake_elf(goarch: str) -> bytes:
 
 class GoBuildArtifactsTests(unittest.TestCase):
     def create_artifact(self, root: Path, module: str) -> Path:
-        directory = root / f"z2kow-go-{SOURCE_SHA}-{module}"
+        directory = root / f"z2ow-go-{SOURCE_SHA}-{module}"
         directory.mkdir(parents=True)
         for row in _matrix()[module]:
             (directory / row["filename"]).write_bytes(fake_elf(row["goarch"]))

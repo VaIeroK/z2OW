@@ -84,7 +84,7 @@ exit 37
 EOF_WGET_FAIL
 chmod 0755 "$T/download-failure-bin/wget"
 _download_error="$(PATH="$T/download-failure-bin:$PATH" \
-    z2k_ow_download 'https://github.com/t0fox/z2kOW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    z2k_ow_download 'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/openwrt-rootfs-arm64.tar.gz.part" \
     79cd59af3d8596dc51ae8bfa926f2071679f1b4b67c3d8756a449ce6f2a479ef 14 2>&1)"
 _download_rc=$?
@@ -123,7 +123,7 @@ chmod 0755 "$T/mirror-bin/wget"
 _expected_sha=$(printf verified-data | sha256sum | awk '{print $1}')
 export Z2K_OW_DOWNLOAD_LOG="$T/download.log"
 if PATH="$T/mirror-bin:$PATH" z2k_ow_download \
-    'https://github.com/t0fox/z2kOW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/mirrored.tar.gz" "$_expected_sha" 13; then
     assert_eq "release downloader chooses the first independently verified mirror" "verified-data" "$(cat "$T/mirrored.tar.gz")"
     assert_contains "release downloader tries direct HTTPS first" "$Z2K_OW_DOWNLOAD_LOG" 'https://github.com/'
@@ -133,7 +133,7 @@ else
     _t_bad "release downloader should reach a digest-valid mirror"
 fi
 if PATH="$T/download-failure-bin:$PATH" z2k_ow_download \
-    'https://github.com/t0fox/z2kOW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/all-sources-failed.tar.gz" "$_expected_sha" 13 >/dev/null 2>&1; then
     _t_bad "all release sources unavailable must fail"
 else
@@ -213,7 +213,7 @@ EOF_WARP_CONTROLLER
     printf '#!/bin/sh\nexit 0\n' > "$_stage/usr/lib/z2k/platform/openwrt/bootstrap.sh"
     printf 'release tag %s\n' "$_CURRENT_TAG" > "$_stage/usr/lib/z2k/version.txt"
     printf 'update public key\n' > "$_stage/opt/zapret2/etc/z2k-update-pub.pem"
-    printf '#!/bin/sh\nexit 0\n' > "$_stage/usr/bin/z2kow"
+    printf '#!/bin/sh\nexit 0\n' > "$_stage/usr/bin/z2ow"
     printf '#!/bin/sh\nexit 0\n' > "$_stage/usr/sbin/install_release"
     printf '#!/bin/sh\nexit 0\n' > "$_stage/etc/init.d/z2k"
     printf '#!/bin/sh\nexit 0\n' > "$_stage/etc/init.d/z2k-warp"
@@ -221,13 +221,13 @@ EOF_WARP_CONTROLLER
     printf '# product hotplug\n' > "$_stage/etc/hotplug.d/iface/90-z2k"
     printf 'net.ipv4.ip_forward=1\n' > "$_stage/etc/sysctl.d/99-z2k.conf"
     printf 'table inet z2k-test {}\n' > "$_stage/usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft"
-    chmod 0755 "$_stage/usr/bin/z2kow" "$_stage/usr/sbin/install_release" \
+    chmod 0755 "$_stage/usr/bin/z2ow" "$_stage/usr/sbin/install_release" \
         "$_stage/etc/init.d/z2k" "$_stage/etc/init.d/z2k-warp" \
         "$_stage/etc/init.d/z2k-webpanel"
 }
 
 prepare_manifest() {
-    _artifact="$1"; _out="$2"; _url="${3:-https://github.com/t0fox/z2kOW/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz}"; _sha=""; _size=""
+    _artifact="$1"; _out="$2"; _url="${3:-https://github.com/t0fox/z2ow/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz}"; _sha=""; _size=""
     _sha="$(sha256sum "$_artifact" | awk '{print $1}')"
     _size="$(wc -c < "$_artifact" | tr -d ' \t\r\n')"
     "$Z2K_TEST_PYTHON" -c 'import json,sys; p,a,o,sha,size,url=sys.argv[1:]; d=json.load(open(p,encoding="utf-8")); d.pop("artifacts",None); d["artifact"]={"filename":"openwrt-rootfs.tar.gz","url":url,"sha256":sha,"size_bytes":int(size)}; d["signing"]={"key_id":"0000000000000000000000000000000000000000000000000000000000000000"}; history=d.pop("history"); f=open(o,"w",encoding="utf-8"); f.write(json.dumps(d,ensure_ascii=False,indent=2)[:-1]+",\n  "+chr(34)+"history"+chr(34)+": [\n"); f.write(",\n".join("    "+json.dumps(entry,ensure_ascii=False,separators=(",",":")) for entry in history)); f.write("\n  ]\n}\n"); f.close()' \
@@ -289,11 +289,11 @@ printf 'keep user config\n' > "$SYS/etc/z2k/config"
 printf 'old apk-owned file\n' > "$SYS/usr/lib/z2k/legacy.txt"
 printf '#!/bin/sh\nexit 0\n' > "$SYS/usr/lib/z2k/z2k-stats-upload.sh"
 printf 'stats-upload=2026-10-05\n' > "$SYS/opt/zapret2/.z2k-scheduler-state"
-printf 'https://github.com/t0fox/z2kOW/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2kow.list"
+printf 'https://github.com/t0fox/z2ow/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2ow.list"
 printf 'https://feed.z2k.example.com/openwrt\n' > "$SYS/etc/apk/repositories.d/z2k.list"
 printf 'https://downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/base\n' > "$SYS/etc/apk/repositories.d/custom.list"
 printf 'https://feed.z2k.example.com/openwrt\nhttps://downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/packages\n' > "$SYS/etc/apk/repositories"
-printf 'legacy z2kOW feed key\n' > "$SYS/usr/lib/z2k/share/z2k-feed.pem"
+printf 'legacy z2ow feed key\n' > "$SYS/usr/lib/z2k/share/z2k-feed.pem"
 cp "$SYS/usr/lib/z2k/share/z2k-feed.pem" "$SYS/etc/apk/keys/z2k-feed.pem"
 printf '%s\n' z2k-adapter z2k-webpanel z2k-zapret2-runtime z2k-warp-runtime > "$T/legacy-packages"
 make_artifact "$STAGE"
@@ -382,7 +382,7 @@ apk() {
                 sed -i "\\|^$_pkg\$|d" "$T/legacy-packages"
                 # Имитировать удаление файлов пакетом apk. До apk del транзакция
                 # должна перенести их рядом с исходными путями.
-                rm -f "$SYS/usr/lib/z2k/legacy.txt" "$SYS/usr/bin/z2kow" \
+                rm -f "$SYS/usr/lib/z2k/legacy.txt" "$SYS/usr/bin/z2ow" \
                     "$SYS/usr/sbin/install_release" "$SYS/etc/init.d/z2k" \
                     "$SYS/etc/init.d/z2k-webpanel" "$SYS/etc/hotplug.d/iface/90-z2k" \
                     "$SYS/etc/sysctl.d/99-z2k.conf" \
@@ -456,7 +456,7 @@ make_artifact "$_hotfix_stage"
 printf 'hotfix payload\n' > "$_hotfix_stage/usr/lib/z2k/platform/openwrt/release.sh"
 tar -czf "$T/dist/openwrt-rootfs.tar.gz" -C "$_hotfix_stage" usr etc opt
 prepare_manifest "$T/dist/openwrt-rootfs.tar.gz" "$T/UPDATES.json" \
-    "https://github.com/t0fox/z2kOW/releases/download/openwrt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/openwrt-rootfs.tar.gz"
+    "https://github.com/t0fox/z2ow/releases/download/openwrt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/openwrt-rootfs.tar.gz"
 _hotfix_sha="$(sha256sum "$T/dist/openwrt-rootfs.tar.gz" | awk '{print $1}')"
 _hotfix_decision="$(z2k_ow_release_decision "$T/UPDATES.json" "$SYS/etc/z2k/state/installed-release")"
 assert_eq "изменение SHA-256 архива без смены версии запускает обычное обновление" \
@@ -525,7 +525,7 @@ fi
 _decision="$(z2k_ow_release_decision "$T/UPDATES.json" "$SYS/etc/z2k/state/installed-release")"
 assert_eq "empty installed tag resyncs without reinstall loop" "resync $_CURRENT_TAG" "$_decision"
 z2k_ow_release_state_write "$SYS/etc/z2k/state/installed-release" "$T/UPDATES.json"
-if [ ! -e "$SYS/etc/apk/repositories.d/z2kow.list" ] \
+if [ ! -e "$SYS/etc/apk/repositories.d/z2ow.list" ] \
     && [ ! -e "$SYS/etc/apk/repositories.d/z2k.list" ] \
     && grep -q 'downloads.openwrt.org/releases/24.10/packages/aarch64_cortex-a53/base' "$SYS/etc/apk/repositories.d/custom.list" \
     && ! grep -q 'feed.z2k.example.com/openwrt' "$SYS/etc/apk/repositories" \
@@ -614,9 +614,9 @@ mkdir -p "$SYS/etc/config" "$SYS/etc/z2k/state"
 printf 'keep user config\n' > "$SYS/etc/z2k/config"
 printf 'keep user domains\n' > "$SYS/etc/z2k/user-lists/extra-domains.txt"
 printf 'enabled=1\nprovider=xbox\n' > "$SYS/etc/z2k/state/doh.state"
-printf 'z2kow_xbox\n' > "$SYS/etc/z2k/state/.doh-uci-owned"
+printf 'z2ow_xbox\n' > "$SYS/etc/z2k/state/.doh-uci-owned"
 printf 'https-dns-proxy\n' > "$SYS/etc/z2k/state/.doh-package-owned"
-printf "config main 'config'\n\nconfig https-dns-proxy 'z2kow_xbox'\n\toption resolver_url 'https://xbox-dns.ru/dns-query'\n" \
+printf "config main 'config'\n\nconfig https-dns-proxy 'z2ow_xbox'\n\toption resolver_url 'https://xbox-dns.ru/dns-query'\n" \
     > "$SYS/etc/config/https-dns-proxy"
 printf 'damaged release file\n' > "$SYS/usr/lib/z2k/version.txt"
 _out="$( (
@@ -637,7 +637,7 @@ if [ "$_rc" -eq 0 ] \
     && grep -q 'keep user config' "$SYS/etc/z2k/config" \
     && grep -q 'keep user domains' "$SYS/etc/z2k/user-lists/extra-domains.txt" \
     && grep -q '^enabled=1$' "$SYS/etc/z2k/state/doh.state" \
-    && grep -q '^z2kow_xbox$' "$SYS/etc/z2k/state/.doh-uci-owned" \
+    && grep -q '^z2ow_xbox$' "$SYS/etc/z2k/state/.doh-uci-owned" \
     && grep -q '^https-dns-proxy$' "$SYS/etc/z2k/state/.doh-package-owned" \
     && grep -q "https://xbox-dns.ru/dns-query" "$SYS/etc/config/https-dns-proxy" \
     && [ ! -e "$SYS/usr/lib/.z2k-install" ] \
@@ -751,7 +751,7 @@ _out="$( (
     export Z2K_OW_SYSROOT="$DIRECT_RECOVERY_SYS"
     export Z2K_ROOT="$DIRECT_RECOVERY_SYS/usr/lib/z2k"
     export Z2K_ADAPTER_DIR="$REPO/platform/openwrt"
-    export Z2K_OW_INSTALL_TMP="${DIRECT_RECOVERY_TMP%/z2kow-release}"
+    export Z2K_OW_INSTALL_TMP="${DIRECT_RECOVERY_TMP%/z2ow-release}"
     _tmp_work="$DIRECT_RECOVERY_TMP"
     z2k_ow_recover_transaction "$DIRECT_RECOVERY_WORK" \
         "$DIRECT_RECOVERY_SYS/etc/z2k/state/installed-release" \
@@ -1182,10 +1182,10 @@ printf 'preserve config\n' > "$SYS/etc/z2k/config"
 printf 'old core tree\n' > "$SYS/usr/lib/z2k/legacy.txt"
 printf 'old core init\n' > "$SYS/etc/init.d/z2k"
 printf 'old panel init\n' > "$SYS/etc/init.d/z2k-webpanel"
-printf 'https://github.com/t0fox/z2kOW/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2kow.list"
+printf 'https://github.com/t0fox/z2ow/releases/latest/download/packages.adb\n' > "$SYS/etc/apk/repositories.d/z2ow.list"
 printf 'https://feed.z2k.example.com/openwrt\n' > "$SYS/etc/apk/repositories.d/z2k.list"
-printf 'z2kow feed key\n' > "$SYS/usr/lib/z2k/share/z2k-feed.pem"
-printf 'z2kow feed key\n' > "$SYS/etc/apk/keys/z2k-feed.pem"
+printf 'z2ow feed key\n' > "$SYS/usr/lib/z2k/share/z2k-feed.pem"
+printf 'z2ow feed key\n' > "$SYS/etc/apk/keys/z2k-feed.pem"
 printf '%s\n' z2k-adapter z2k-webpanel > "$T/legacy-packages"
 make_artifact "$T/incomplete"
 rm -f "$T/incomplete/etc/hotplug.d/iface/90-z2k"
@@ -1199,7 +1199,7 @@ if [ "$_rc" -ne 0 ] && grep -qx 'p-86.2' "$SYS/etc/z2k/state/installed-release" 
     && grep -q 'old core init' "$SYS/etc/init.d/z2k" \
     && grep -q 'preserve config' "$SYS/etc/z2k/config" \
     && [ -s "$T/legacy-packages" ] \
-    && [ -e "$SYS/etc/apk/repositories.d/z2kow.list" ] \
+    && [ -e "$SYS/etc/apk/repositories.d/z2ow.list" ] \
     && printf '%s\n' "$_out" | grep -q 'архив релиза не содержит принадлежащий ему путь'; then
     _t_ok
 else

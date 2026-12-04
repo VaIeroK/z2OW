@@ -1,6 +1,6 @@
 #!/bin/sh
-# Основной сценарий удаления z2kOW для OpenWrt.
-# Его вызывают `z2kow uninstall` и подтверждённая задача панели управления.
+# Основной сценарий удаления z2ow для OpenWrt.
+# Его вызывают `z2ow uninstall` и подтверждённая задача панели управления.
 
 _z2k_ow_uninstall_progress() {
     [ -n "${Z2K_JOB_ID:-}" ] || return 0
@@ -72,7 +72,7 @@ _z2k_ow_uninstall_validate_paths() {
     _z2k_ow_uninstall_path_is_safe "$Z2K_OW_HOTPLUG_FILE" /etc/hotplug.d/iface/90-z2k || return 1
     _z2k_ow_uninstall_path_is_safe "$Z2K_OW_SYSCTL_FILE" /etc/sysctl.d/99-z2k.conf || return 1
     _z2k_ow_uninstall_path_is_safe "$Z2K_OW_WARP_NFT_FILE" /usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft || return 1
-    _z2k_ow_uninstall_path_is_safe "$Z2K_OW_CLI_FILE" /usr/bin/z2kow || return 1
+    _z2k_ow_uninstall_path_is_safe "$Z2K_OW_CLI_FILE" /usr/bin/z2ow || return 1
     _z2k_ow_uninstall_path_is_safe "$Z2K_OW_INSTALL_RELEASE_FILE" /usr/sbin/install_release || return 1
     [ "$WARP_DEVICE" = "$Z2K_STATE/warp/device.json" ] || {
         echo "z2k-openwrt: данные регистрации WARP находятся вне ожидаемого каталога: $WARP_DEVICE; удаление остановлено" >&2
@@ -84,7 +84,7 @@ _z2k_ow_uninstall_validate_paths() {
         "$Z2K_WARP_TMP" "$Z2K_OW_INSTALL_TMP" "$Z2K_OW_INSTALL_WORK" \
         "$Z2K_OW_ROLLBACK_DIR"; do
         if [ -L "$_dir" ]; then
-            echo "z2k-openwrt: принадлежащий z2kOW каталог является символической ссылкой: $_dir; удаление остановлено" >&2
+            echo "z2k-openwrt: принадлежащий z2ow каталог является символической ссылкой: $_dir; удаление остановлено" >&2
             return 1
         fi
     done
@@ -148,7 +148,7 @@ _z2k_ow_uninstall_stop_owned_nfqws() {
             sleep 1
         fi
         [ ! -e "$_proc/exe" ] || {
-            echo "z2k-openwrt: не удалось остановить процесс nfqws2, принадлежащий z2kOW (номер $_pid)" >&2
+            echo "z2k-openwrt: не удалось остановить процесс nfqws2, принадлежащий z2ow (номер $_pid)" >&2
             return 1
         }
     done
@@ -189,7 +189,7 @@ _z2k_ow_uninstall_fw4_include() {
                 echo "z2k-openwrt: резервная копия правил брандмауэра WARP осталась в $_saved" >&2
             "$_reload" reload >/dev/null 2>&1 || true
         fi
-        echo "z2k-openwrt: в fw4 ещё остались правила WARP от z2kOW; повторите удаление после успешной перезагрузки брандмауэра" >&2
+        echo "z2k-openwrt: в fw4 ещё остались правила WARP от z2ow; повторите удаление после успешной перезагрузки брандмауэра" >&2
         return 1
     fi
     [ -z "$_saved" ] || rm -f "$_saved"
@@ -342,7 +342,7 @@ _z2k_ow_uninstall_service() {
         return 1
     }
     [ -x "$_service" ] || {
-        echo "z2k-openwrt: скрипт принадлежащей z2kOW службы $_label нельзя запустить: $_service" >&2
+        echo "z2k-openwrt: скрипт принадлежащей z2ow службы $_label нельзя запустить: $_service" >&2
         return 1
     }
     "$_service" disable >/dev/null 2>&1 || return 1
@@ -354,7 +354,7 @@ _z2k_ow_uninstall_verify_processes() {
     for _fn in z2k_ow_tg_running z2k_ow_rt_running warp_running wp_panel_running; do
         command -v "$_fn" >/dev/null 2>&1 || continue
         if "$_fn" >/dev/null 2>&1; then
-            echo "z2k-openwrt: после остановки служба $_fn всё ещё сообщает о процессе z2kOW" >&2
+            echo "z2k-openwrt: после остановки служба $_fn всё ещё сообщает о процессе z2ow" >&2
             return 1
         fi
     done
@@ -380,7 +380,7 @@ z2k_ow_uninstall() (
     Z2K_OW_HOTPLUG_FILE="${Z2K_OW_HOTPLUG_FILE:-$(z2k_ow_path /etc/hotplug.d/iface/90-z2k)}"
     Z2K_OW_SYSCTL_FILE="${Z2K_OW_SYSCTL_FILE:-$(z2k_ow_path /etc/sysctl.d/99-z2k.conf)}"
     Z2K_OW_WARP_NFT_FILE="${Z2K_OW_WARP_NFT_FILE:-$(z2k_ow_path /usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft)}"
-    Z2K_OW_CLI_FILE="${Z2K_OW_CLI_FILE:-$(z2k_ow_path /usr/bin/z2kow)}"
+    Z2K_OW_CLI_FILE="${Z2K_OW_CLI_FILE:-$(z2k_ow_path /usr/bin/z2ow)}"
     Z2K_OW_INSTALL_RELEASE_FILE="${Z2K_OW_INSTALL_RELEASE_FILE:-$(z2k_ow_path /usr/sbin/install_release)}"
     Z2K_OW_ROLLBACK_DIR="${Z2K_OW_ROLLBACK_DIR:-$(z2k_ow_path "$Z2K_OW_CANON_ROLLBACK_SUFFIX")}"
     Z2K_OW_INSTALL_WORK="${Z2K_OW_INSTALL_WORK:-$(z2k_ow_path /usr/lib/.z2k-install)}"
@@ -392,7 +392,7 @@ z2k_ow_uninstall() (
 
     _z2k_ow_uninstall_validate_paths || return 1
     _z2k_ow_uninstall_has_owned_install || {
-        echo "z2k-openwrt: z2kOW уже удалён"
+        echo "z2k-openwrt: z2ow уже удалён"
         return 0
     }
     if [ "${Z2K_OW_TESTING:-0}" != 1 ] && [ "$(id -u 2>/dev/null || echo 1)" != 0 ]; then
@@ -460,14 +460,14 @@ z2k_ow_uninstall() (
         fi
     fi
     if [ "$_rc" != 0 ]; then
-        echo "z2k-openwrt: не удалось остановить службы или очистить принадлежащие z2kOW правила брандмауэра; файлы оставлены для безопасного повтора" >&2
+        echo "z2k-openwrt: не удалось остановить службы или очистить принадлежащие z2ow правила брандмауэра; файлы оставлены для безопасного повтора" >&2
         return 1
     fi
 
     _z2k_ow_uninstall_progress "удаляю рабочие файлы, резервную копию для отката и временные данные"
     rm -rf "$Z2K_OW_INSTALL_WORK" || { echo "z2k-openwrt: не удалось удалить рабочие данные транзакции установки" >&2; return 1; }
     rm -rf "$Z2K_OW_ROLLBACK_DIR" || { echo "z2k-openwrt: не удалось удалить резервную копию для отката" >&2; return 1; }
-    rm -rf "$Z2K_ZAPRET2_RUNTIME" || { echo "z2k-openwrt: не удалось удалить принадлежащие z2kOW рабочие файлы zapret2" >&2; return 1; }
+    rm -rf "$Z2K_ZAPRET2_RUNTIME" || { echo "z2k-openwrt: не удалось удалить принадлежащие z2ow рабочие файлы zapret2" >&2; return 1; }
     rm -rf "$Z2K_TMP" "$Z2K_WARP_TMP" "$Z2K_OW_INSTALL_TMP" || {
         echo "z2k-openwrt: не удалось удалить временные файлы программы и её кэш" >&2
         return 1
@@ -477,17 +477,17 @@ z2k_ow_uninstall() (
         return 1
     }
     rm -f "$Z2K_OW_HOTPLUG_FILE" "$Z2K_OW_SYSCTL_FILE" \
-        "$Z2K_OW_WARP_NFT_FILE" "$Z2K_OW_CLI_FILE" "$Z2K_OW_INSTALL_RELEASE_FILE" || {
-        echo "z2k-openwrt: не удалось удалить принадлежащие z2kOW команды или сценарии OpenWrt" >&2
+        "$Z2K_OW_WARP_NFT_FILE" "$Z2K_OW_CLI_FILE" "$(z2k_ow_path /usr/bin/z2kow)" "$Z2K_OW_INSTALL_RELEASE_FILE" || {
+        echo "z2k-openwrt: не удалось удалить принадлежащие z2ow команды или сценарии OpenWrt" >&2
         return 1
     }
     rm -f "$Z2K_OW_PANEL_INIT" "$Z2K_OW_WARP_INIT" "$Z2K_OW_CORE_INIT" || {
-        echo "z2k-openwrt: не удалось удалить принадлежащие z2kOW скрипты запуска procd" >&2
+        echo "z2k-openwrt: не удалось удалить принадлежащие z2ow скрипты запуска procd" >&2
         return 1
     }
-    _z2k_ow_uninstall_progress "удаляю payload z2kOW; сохранённая регистрация WARP остаётся на месте"
+    _z2k_ow_uninstall_progress "удаляю payload z2ow; сохранённая регистрация WARP остаётся на месте"
     rm -rf "$Z2K_ROOT" || {
-        echo "z2k-openwrt: не удалось удалить файлы установленного выпуска z2kOW" >&2
+        echo "z2k-openwrt: не удалось удалить файлы установленного выпуска z2ow" >&2
         return 1
     }
     echo "z2k-openwrt: удаление завершено; данные регистрации WARP сохранены в $WARP_DEVICE"
@@ -539,7 +539,7 @@ z2k_ow_uninstall_main() {
             z2k_ow_uninstall
             ;;
         cli)
-            [ "$#" -eq 0 ] || { shift; [ "$#" -eq 0 ] || { echo 'Использование: z2kow uninstall' >&2; return 2; }; }
+            [ "$#" -eq 0 ] || { shift; [ "$#" -eq 0 ] || { echo 'Использование: z2ow uninstall' >&2; return 2; }; }
             if [ "${Z2K_UNINSTALL_CONFIRMED:-}" != 1 ] && ! z2k_ow_uninstall_confirm; then
                 echo "z2k-openwrt: удаление отменено"
                 return 0
@@ -547,7 +547,7 @@ z2k_ow_uninstall_main() {
             z2k_ow_uninstall_paths_load || return 1
             z2k_ow_uninstall
             ;;
-        *) echo 'Использование: z2kow uninstall' >&2; return 2 ;;
+        *) echo 'Использование: z2ow uninstall' >&2; return 2 ;;
     esac
 }
 

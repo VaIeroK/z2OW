@@ -53,7 +53,7 @@ fn observer_group_check_requires_the_exact_nflog_group() {
     let chain = r#"table inet z2k_warp_dns {
  chain z2k_dns_output {
   type filter hook output priority mangle; policy accept;
-  oifname "br-lan" ip protocol { tcp, udp } th sport 53 counter packets 0 bytes 0 log group 189 snaplen 4096 queue-threshold 1
+  oifname "br-lan" meta l4proto { tcp, udp } th sport 53 counter packets 0 bytes 0 log group 189 snaplen 4096 queue-threshold 1
  }
 }"#;
     assert!(domain_observer_chain_has_group(

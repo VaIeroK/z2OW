@@ -13,8 +13,8 @@ _got="$( ( unset Z2K_AU_RAW_BASE Z2K_AU_REPO_RAW; Z2K_AU_TARGET_REF=abc123; au_r
 assert_eq "keenetic ref" "https://raw.githubusercontent.com/necronicle/z2k/abc123" "$_got"
 
 # OpenWrt: ref -> тот же repo (t0fox), НЕ necronicle
-_got="$( ( Z2K_AU_RAW_BASE=https://raw.githubusercontent.com/t0fox/z2kOW; Z2K_AU_TARGET_REF=abc123; au_repo_base ) 2>/dev/null )"
-assert_eq "openwrt ref" "https://raw.githubusercontent.com/t0fox/z2kOW/abc123" "$_got"
+_got="$( ( Z2K_AU_RAW_BASE=https://raw.githubusercontent.com/t0fox/z2ow; Z2K_AU_TARGET_REF=abc123; au_repo_base ) 2>/dev/null )"
+assert_eq "openwrt ref" "https://raw.githubusercontent.com/t0fox/z2ow/abc123" "$_got"
 case "$_got" in
     *necronicle*) _t_bad "fork-only ref ушёл в necronicle: $_got" ;;
     *) _t_ok ;;

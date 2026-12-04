@@ -1,6 +1,6 @@
 // Optional visual identity projection. The app loads this as a separate
 // module script so a content blocker cannot stop the core ES-module graph.
-let _brandName = "z2kOW";
+let _brandName = "z2ow";
 
 function _label(value) {
   if (typeof value !== "string") return "";

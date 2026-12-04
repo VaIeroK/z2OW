@@ -10,13 +10,13 @@
 //! Telegram Desktop → MTProto (TCP 1443) → tg-ws-proxy-rs → WS (TLS 443) → Telegram DC
 //! ```
 //!
-//! See [`z2kow_tg_transparent::transparent_proxy`] for the connection handling logic and
-//! [`z2kow_tg_transparent::crypto`] for the MTProto obfuscation details.
+//! See [`z2ow_tg_transparent::transparent_proxy`] for the connection handling logic and
+//! [`z2ow_tg_transparent::crypto`] for the MTProto obfuscation details.
 
 use std::io::IsTerminal as _;
 
-use z2kow_tg_transparent::config::Config;
-use z2kow_tg_transparent::server;
+use z2ow_tg_transparent::config::Config;
+use z2ow_tg_transparent::server;
 
 #[tokio::main]
 async fn main() {
@@ -28,7 +28,7 @@ async fn main() {
     init_logging(&config);
 
     if config.stats {
-        match z2kow_tg_transparent::stats::read_socket(&config.stats_socket_path).await {
+        match z2ow_tg_transparent::stats::read_socket(&config.stats_socket_path).await {
             Ok(snapshot) => print!("{}", String::from_utf8_lossy(&snapshot)),
             Err(error) => {
                 eprintln!("не удалось получить статистику Telegram: {error}");
@@ -39,7 +39,7 @@ async fn main() {
     }
 
     if config.check {
-        match z2kow_tg_transparent::diagnostics::run(&config).await {
+        match z2ow_tg_transparent::diagnostics::run(&config).await {
             Ok(report) => {
                 println!(
                     "{}",

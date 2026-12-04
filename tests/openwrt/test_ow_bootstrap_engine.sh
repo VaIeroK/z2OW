@@ -43,8 +43,8 @@ cp "$REPO/platform/openwrt/owned-paths.txt" "$PAYLOAD/usr/lib/z2k/platform/openw
 cp "$REPO/lib/utils.sh" "$REPO/lib/auto_update.sh" "$PAYLOAD/usr/lib/z2k/lib/" || exit 1
 cp "$REPO/scripts/openwrt/install_release.sh" "$PAYLOAD/usr/sbin/install_release" || exit 1
 chmod 755 "$PAYLOAD/usr/sbin/install_release"
-printf '#!/bin/sh\nexit 0\n' > "$PAYLOAD/usr/bin/z2kow"
-chmod 755 "$PAYLOAD/usr/bin/z2kow"
+printf '#!/bin/sh\nexit 0\n' > "$PAYLOAD/usr/bin/z2ow"
+chmod 755 "$PAYLOAD/usr/bin/z2ow"
 mkdir -p "$PAYLOAD/usr/lib/z2k/lists" "$PAYLOAD/usr/lib/z2k/share"
 printf 'example.test\n' > "$PAYLOAD/usr/lib/z2k/lists/rkn.txt"
 printf 'ENABLED=0\n' > "$PAYLOAD/usr/lib/z2k/share/config.default"
@@ -231,11 +231,11 @@ assert_file "target Rust proxy was installed" "$SYS/usr/lib/z2k/bin/linux-x86_64
 assert_file "WARP controller was installed" "$SYS/usr/lib/z2k/platform/openwrt/bin/linux-x86_64/z2k-warp-controller"
 assert_file "real fresh install printed its completion notice" "$T/out"
 assert_contains "bootstrap log names the selected architecture and release" "$T/out" \
-    'установщик z2kOW: выбираю архив для архитектуры x86_64, выпуск p-86.13'
+    'установщик z2ow: выбираю архив для архитектуры x86_64, выпуск p-86.13'
 assert_contains "bootstrap log records the verified archive digest" "$T/out" \
-    'установщик z2kOW: размер и SHA-256 архива подтверждены'
+    'установщик z2ow: размер и SHA-256 архива подтверждены'
 assert_contains "bootstrap log records the handoff to the shared installer" "$T/out" \
-    'установщик z2kOW: передаю проверенный выпуск общей процедуре install_release'
+    'установщик z2ow: передаю проверенный выпуск общей процедуре install_release'
 assert_eq "bootstrap downloads only its selected architecture" \
     http://127.0.0.1:17778/openwrt-rootfs-x86_64.tar.gz "$(cat "$T/artifact-fetches")"
 for _root in \

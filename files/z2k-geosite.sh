@@ -843,16 +843,23 @@ apply_new_list() {
 # Run unconditionally after fetch (even on 304/cached) so the on-disk
 # list stays clean if upstream adds googlevideo entries later.
 subtract_googlevideo_from_yt() {
-    # Добавляем новые видеосерверы в поставляемый список, не трогая записи пользователя.
-    local gv_target="$EXTRA/TCP/YT_GV/List.txt" domain
-    mkdir -p "${gv_target%/*}" || return 1
-    touch "$gv_target" || return 1
-    for domain in googlevideo.com c.youtube.com; do
-        if ! awk -v want="$domain" '{ sub(/\r$/, ""); if (tolower($0) == want) found=1 } END { exit !found }' "$gv_target"; then
-            printf '%s\n' "$domain" >> "$gv_target" || return 1
-        fi
-    done
-
+    # GV is shipped, not fetched from geosite. Upgrade also on 304/offline runs.
+    # Preserve local additions; publish atomically and signal update-lists restart.
+    local gv_target="$EXTRA/TCP/YT_GV/List.txt" gv_filtered="$TMP_DIR/gv.filtered"
+    mkdir -p "$EXTRA/TCP/YT_GV" || return 1
+    if [ -f "$gv_target" ]; then
+        awk 'tolower($0) !~ /^(.*[.])?c[.]youtube[.]com[.]?\r?$/' "$gv_target" > "$gv_filtered" || return 1
+    else
+        : > "$gv_filtered" || return 1
+    fi
+    printf '\n' >> "$gv_filtered" || return 1
+    grep -qixF googlevideo.com "$gv_filtered" || echo googlevideo.com >> "$gv_filtered" || return 1
+    sed '/^$/d' "$gv_filtered" > "$TMP_DIR/gv.ready" || return 1
+    if [ ! -f "$gv_target" ] || ! cmp -s "$gv_target" "$TMP_DIR/gv.ready"; then
+        mv "$TMP_DIR/gv.ready" "$gv_target" || return 1
+        log "YT_GV: applied, ensured video cache suffixes"
+    fi
+    rm -f "$gv_filtered" "$TMP_DIR/gv.ready"
     local yt_target="$EXTRA/TCP/YT/List.txt"
     [ -s "$yt_target" ] || return 0
 
@@ -865,7 +872,6 @@ subtract_googlevideo_from_yt() {
         sub(/\r$/, "", d)
         if (d == "googlevideo.com") next
         if (d ~ /\.googlevideo\.com$/) next
-        if (tolower(d) ~ /(^|\.)c\.youtube\.com\.?$/) next
         print d
     }' "$yt_target" > "$filtered" || {
         log "YT subtract: awk failed, keeping original list"
@@ -887,10 +893,10 @@ subtract_googlevideo_from_yt() {
             log "YT subtract: rename failed"
             return 1
         }
-        log "YT: removed $removed googlevideo/c.youtube.com overlap(s) ($before → $after lines) — gv_tcp profile gets these via YT_GV/List.txt"
+        log "YT: applied, removed $removed googlevideo overlap(s) ($before → $after lines) — gv_tcp profile gets these via YT_GV/List.txt"
     else
         rm -f "$filtered"
-        log "YT: no googlevideo/c.youtube.com overlaps in upstream youtube.txt"
+        log "YT: no googlevideo overlaps in upstream youtube.txt"
     fi
     return 0
 }

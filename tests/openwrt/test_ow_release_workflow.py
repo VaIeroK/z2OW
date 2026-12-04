@@ -96,12 +96,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("ci_run_id: ${{ steps.verify.outputs.ci_run_id }}", verify_ci)
         self.assertIn('CI_RUN_ID: ${{ needs.verify-source-ci.outputs.ci_run_id }}', prepare)
         self.assertIn('gh run download "$CI_RUN_ID"', prepare)
-        self.assertIn('"z2kow-tg-rust-${SOURCE_SHA}-*"', prepare)
+        self.assertIn('"z2ow-tg-rust-${SOURCE_SHA}-*"', prepare)
         self.assertIn('--source-sha "$SOURCE_SHA" --run-id "$CI_RUN_ID"', prepare)
         self.assertIn('build_args+=(--tg-dir "$TG_ARTIFACT_DIR")', prepare)
         self.assertIn('Z2K_TG_EXPECTED_RUN_ID: ${{ steps.tg-artifacts.outputs.ci_run_id }}', prepare)
         self.assertIn("Локальная Rust cross-сборка только при недоступности CI-артефактов", prepare)
-        self.assertIn("z2kow-tg-rust-${{ github.sha }}-${{ matrix.group }}", ci)
+        self.assertIn("z2ow-tg-rust-${{ github.sha }}-${{ matrix.group }}", ci)
         self.assertNotIn("gcc-aarch64-linux-gnu libc6-dev-arm64-cross", prepare)
 
     def test_hotfix_fast_path_reuses_only_the_exact_ci_candidate_and_skips_duplicate_acceptance(self) -> None:
@@ -234,7 +234,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("OW_SHARD_INDEX:", acceptance)
         self.assertIn("lighttpd", acceptance)
         self.assertIn("curl", acceptance)
-        self.assertIn("z2kow-openwrt-runtime-${{ github.sha }}", runtime)
+        self.assertIn("z2ow-openwrt-runtime-${{ github.sha }}", runtime)
         self.assertIn("sha256sum -c", runtime)
         self.assertIn("actions/download-artifact", acceptance)
         self.assertIn("actions/download-artifact", builder)
@@ -287,7 +287,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         openwrt_job = ci.split("  openwrt-unified:", 1)[1]
 
         self.assertIn("go_build_artifacts.py attest", go_job)
-        self.assertIn("z2kow-go-${{ github.sha }}-${{ matrix.module }}", go_job)
+        self.assertIn("z2ow-go-${{ github.sha }}-${{ matrix.module }}", go_job)
         self.assertIn("needs: [go]", binaries)
         self.assertIn("go_build_artifacts.py compare-repository", binaries)
         self.assertIn("actions/download-artifact", binaries)
@@ -302,7 +302,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('variants: "mipsel"', warp_job)
         self.assertIn("warp_controller_artifacts.py verify", warp_job)
         self.assertIn('--group "$Z2K_WARP_CONTROLLER_GROUP" --run-id "$GITHUB_RUN_ID"', warp_job)
-        self.assertIn("z2kow-warp-controller-${{ github.sha }}-${{ matrix.group }}", warp_job)
+        self.assertIn("z2ow-warp-controller-${{ github.sha }}-${{ matrix.group }}", warp_job)
         self.assertIn('go_build_artifacts.py" stage', builder)
         self.assertIn('--go-dir "$RUNNER_TEMP/go-artifacts"', openwrt_job)
         self.assertIn("warp_controller_artifacts.py merge", openwrt_job)
@@ -331,7 +331,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         prepare = workflow.split("  prepare-release:", 1)[1].split("  publish-release:", 1)[0]
         builder = (ROOT / "scripts/openwrt/build-release.sh").read_text(encoding="utf-8")
 
-        self.assertIn("z2kow-warp-controller-${SOURCE_SHA}-*", prepare)
+        self.assertIn("z2ow-warp-controller-${SOURCE_SHA}-*", prepare)
         self.assertIn("warp_controller_artifacts.py merge", prepare)
         self.assertIn("Z2K_WARP_CONTROLLER_EXPECTED_RUN_ID", prepare)
         self.assertIn("build_warp_controller.sh \"$RUNNER_TEMP/warp-controller\" --test", prepare)

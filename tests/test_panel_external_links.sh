@@ -16,10 +16,10 @@ for f in "$H" "$C" "$T" "$R"; do
     [ -f "$f" ] || { printf '[FAIL] нет %s\n' "$f"; exit 1; }
 done
 
-GH="https://github.com/t0fox/z2kOW"
+GH="https://github.com/t0fox/z2ow"
 TG="https://t.me/zapret2keenetic"
 
-eq "sidebar GitHub points to z2kOW" "1" "$(grep -c "href=\"$GH\"" "$H")"
+eq "sidebar GitHub points to z2ow" "1" "$(grep -c "href=\"$GH\"" "$H")"
 eq "sidebar retains the Telegram link" "1" "$(grep -c "href=\"$TG\"" "$H")"
 eq "repository address is present in README" "yes" \
     "$(grep -q "$GH" "$R" && echo yes || echo no)"

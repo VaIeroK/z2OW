@@ -85,6 +85,8 @@ assert_eq "little-endian MIPS binary picker" "/payload/bin/linux-mipsel/z2k-dete
 for _spec in \
     'aarch64_cortex-a53|arm64' \
     'arm_cortex-a5|arm' \
+    'arm_cortex-a53|arm' \
+    'armv8l|arm' \
     'x86_64|x86_64' \
     'i386_pentium4|x86' \
     'mips_24kc|mips' \

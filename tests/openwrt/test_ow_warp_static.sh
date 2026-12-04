@@ -205,7 +205,7 @@ assert_contains "ownership: fw4 include" "$OWNED" \
 # --- COMMON_HOOK in the common service adapter; paths belong to payload ---
 assert_contains "au: warp openwrt-ветка" "$AU" 'warp-proc.sh'
 assert_contains "au: keenetic S51 цел" "$AU" '/opt/etc/init.d/S51z2k-warp'
-for _e in /usr/bin/z2kow /usr/sbin/install_release /etc/init.d/z2k /etc/init.d/z2k-webpanel; do
+for _e in /usr/bin/z2ow /usr/sbin/install_release /etc/init.d/z2k /etc/init.d/z2k-webpanel; do
     if grep -qxF "$_e" "$OWNED"; then _t_ok; else _t_bad "owned-paths.txt не содержит $_e"; fi
 done
 

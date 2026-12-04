@@ -96,7 +96,7 @@ if warp_disable > "$T/manual-disable.log" 2>&1; then
     echo 'ручной disable не отложен во время транзакции релиза' >&2
     exit 1
 fi
-grep -Fq 'идёт обновление z2kOW; действие WARP отложено' "$T/manual-disable.log"
+grep -Fq 'идёт обновление z2ow; действие WARP отложено' "$T/manual-disable.log"
 [ ! -e "$WARP_LOCK_DIR" ]
 grep -qx GAME_WARP_ENABLED=0 "$CONFIG_FILE"
 printf 'SUITE[ow-warp-list-lock-openwrt-qemu]: pass\n'

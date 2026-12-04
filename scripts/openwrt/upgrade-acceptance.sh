@@ -19,7 +19,7 @@ transition_mode=${8:-}
     echo "неизвестный режим проверки обновления: $transition_mode" >&2
     exit 2
 }
-previous_archive=$(mktemp "${RUNNER_TEMP:-/tmp}/z2kow-previous-published-rootfs.XXXXXX")
+previous_archive=$(mktemp "${RUNNER_TEMP:-/tmp}/z2ow-previous-published-rootfs.XXXXXX")
 trap 'rm -f "$previous_archive"' EXIT HUP INT TERM
 
 previous_asset=$(python3 - "$previous_manifest" "$architecture" <<'PY'

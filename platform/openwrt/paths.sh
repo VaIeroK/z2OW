@@ -89,7 +89,7 @@ Z2K_FW4_RELOAD="${Z2K_FW4_RELOAD:-/etc/init.d/firewall}"
 export Z2K_FW4_OFFLOAD_STATE Z2K_FW4_RELOAD
 
 # --- zapret2 runtime (complete release-owned OpenWrt payload) ---
-# Installed and removed together with z2kOW's complete release. It contains
+# Installed and removed together with z2ow's complete release. It contains
 # nfq2/nfqws2, common/*.sh, init.d/openwrt/functions, and fork Lua modules.
 Z2K_ZAPRET2_RUNTIME="${Z2K_ZAPRET2_RUNTIME:-/opt/zapret2}"
 Z2K_OW_OPT_ROOT="/opt"

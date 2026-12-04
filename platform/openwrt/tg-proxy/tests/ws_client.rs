@@ -1,4 +1,4 @@
-use z2kow_tg_transparent::ws_client::{cf_worker_path, cf_ws_domains, ws_domains};
+use z2ow_tg_transparent::ws_client::{cf_worker_path, cf_ws_domains, ws_domains};
 
 #[test]
 fn telegram_ws_domains_prefer_dc_record_and_media_variant() {

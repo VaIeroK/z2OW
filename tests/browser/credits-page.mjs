@@ -1,4 +1,4 @@
-// Verify the z2kOW credits wrapper in the real WebPanel document and Chromium.
+// Verify the z2ow credits wrapper in the real WebPanel document and Chromium.
 // Run with PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chromium node tests/browser/credits-page.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,14 +64,14 @@ try {
     });
 
     const localSection = page.locator('#credits-openwrt');
-    assert.equal(await localSection.count(), 1, `${appearance}: one primary z2kOW/OpenWrt section`);
-    assert.equal((await localSection.locator('h2').innerText()).trim(), 'z2kOW / OpenWrt');
+    assert.equal(await localSection.count(), 1, `${appearance}: one primary z2ow/OpenWrt section`);
+    assert.equal((await localSection.locator('h2').innerText()).trim(), 'z2ow / OpenWrt');
     assert.match((await localSection.locator('.credits-intro').innerText()).trim(),
-      /Люди, которые помогают тестировать и поддерживать z2kOW на OpenWrt/);
+      /Люди, которые помогают тестировать и поддерживать z2ow на OpenWrt/);
     assert.equal(await localSection.locator('.credits-card').count(), 0,
       'upstream people are not promoted into local OpenWrt credits');
     assert.equal((await localSection.locator('[data-credit-empty]').innerText()).trim(),
-      'Участники появятся здесь после подтверждённого вклада в z2kOW на OpenWrt.');
+      'Участники появятся здесь после подтверждённого вклада в z2ow на OpenWrt.');
     const emptyStyle = await localSection.locator('[data-credit-empty]').evaluate(node => ({
       background: getComputedStyle(node).backgroundColor, radius: getComputedStyle(node).borderRadius,
     }));
@@ -84,7 +84,7 @@ try {
     assert.equal(await upstream.getAttribute('open'), null, 'upstream list starts collapsed');
     assert.equal((await upstream.locator('summary').innerText()).trim(), 'Upstream z2k / Keenetic');
     assert.match((await upstream.locator('.credits-upstream__description').textContent()).trim(),
-      /Благодарности оригинального проекта z2k\. Указанные здесь тестирование и вклад относятся к upstream\/Keenetic и не означают тестирование z2kOW на OpenWrt\./);
+      /Благодарности оригинального проекта z2k\. Указанные здесь тестирование и вклад относятся к upstream\/Keenetic и не означают тестирование z2ow на OpenWrt\./);
 
     const disclosure = await upstream.evaluate(node => {
       const summary = node.querySelector('summary');

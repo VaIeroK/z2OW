@@ -5,7 +5,7 @@
 # этапы в её журнал заданий, чтобы было видно медленную распаковку архива;
 # команды CLI и cron сохраняют привычный вывод.
 z2k_ow_install_progress() {
-    [ -n "${Z2K_JOB_ID:-}" ] || { printf 'z2kOW: %s\n' "$*" >&2; return 0; }
+    [ -n "${Z2K_JOB_ID:-}" ] || { printf 'z2ow: %s\n' "$*" >&2; return 0; }
     local _epoch
     _epoch=$(date +%s 2>/dev/null) || _epoch=
     case "$_epoch" in
@@ -45,7 +45,7 @@ z2k_ow_release_state_tag() {
         [ -n "$_tag" ] && printf '%s\n' "$_tag"
         return 0
     fi
-    # Читать старые маркеры только для миграции установленного z2kOW.
+    # Читать старые маркеры только для миграции установленного z2ow.
     # install_release удаляет их после успешной установки полного релиза.
     for _legacy in /opt/zapret2/.z2k-installed-tag \
         /etc/z2k/state/installed-tag /etc/z2k/state/product-tag; do
@@ -242,7 +242,7 @@ z2k_ow_legacy_path_allowed() {
     _legacy_path="${_legacy_path#/}"
     case "$_legacy_path" in
         usr/lib/z2k|usr/lib/z2k/*|opt/zapret2|opt/zapret2/* \
-        |usr/bin/z2kow|usr/sbin/install_release \
+        |usr/bin/z2ow|usr/bin/z2kow|usr/sbin/install_release \
         |etc/init.d/z2k|etc/init.d/z2k-warp|etc/init.d/z2k-webpanel|etc/init.d/z2k-detect \
         |etc/hotplug.d/iface/90-z2k|etc/sysctl.d/99-z2k.conf \
         |usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft)
@@ -322,13 +322,13 @@ EOF_OWNERSHIP
     done
     if [ -e "$_key" ] || [ -L "$_key" ]; then
         if [ ! -f "$_legacy_key" ] || ! cmp -s "$_legacy_key" "$_key"; then
-            echo "z2k-openwrt: ключ прежнего источника пакетов не совпадает с ключом z2kOW; перенос остановлен" >&2
+            echo "z2k-openwrt: ключ прежнего источника пакетов не совпадает с ключом z2ow; перенос остановлен" >&2
             return 1
         fi
     fi
 
     z2k_ow_pkg_remove_legacy "$_names" || {
-        echo "z2k-openwrt: не удалось удалить старое владение пакетами z2kOW" >&2
+        echo "z2k-openwrt: не удалось удалить старое владение пакетами z2ow" >&2
         return 1
     }
 
@@ -430,7 +430,7 @@ z2k_ow_archive_safe() {
     rm -f "$_details" || return 1
     grep -qx 'usr/lib/z2k/platform/openwrt/release.sh' "$_listing" \
         && grep -qx 'usr/sbin/install_release' "$_listing" \
-        && grep -qx 'usr/bin/z2kow' "$_listing"
+        && grep -Eqx 'usr/bin/(z2ow|z2kow)' "$_listing"
 }
 
 z2k_ow_owned_paths() {
@@ -2103,7 +2103,7 @@ z2k_ow_installed_payload_ready() {
         || _ready_root="$(z2k_ow_path "$Z2K_OW_CANON_ROOT_SUFFIX")"
     . "$_adapter/arch.sh" || return 1
     _ready_arch="$(z2k_ow_arch_name 2>/dev/null)" || { echo "z2k-openwrt: архитектура установленного релиза не поддерживается" >&2; return 1; }
-    [ -x "$(z2k_ow_path /usr/bin/z2kow)" ] || { echo "z2k-openwrt: исполняемый файл z2kow отсутствует или повреждён" >&2; return 1; }
+    { [ -x "$(z2k_ow_path /usr/bin/z2ow)" ] || [ -x "$(z2k_ow_path /usr/bin/z2kow)" ]; } || { echo "z2k-openwrt: исполняемый файл z2ow отсутствует или повреждён" >&2; return 1; }
     [ -x "$(z2k_ow_path /usr/sbin/install_release)" ] || { echo "z2k-openwrt: движок обновления отсутствует или повреждён" >&2; return 1; }
     for _ready_path in "$_service" "$_panel"; do
         [ -f "$_ready_path" ] && [ -s "$_ready_path" ] && [ -x "$_ready_path" ] || {
@@ -2332,8 +2332,8 @@ z2k_ow_prepare_target_payload_list() {
     else
         Z2K_OW_TARGET_UNPACKED_BYTES="$_prepare_measured"
     fi
+    grep -Eqx 'usr/bin/(z2ow|z2kow)' "$_prepare_selected" || return 1
     for _prepare_required in \
-        "usr/bin/z2kow" \
         "usr/sbin/install_release" \
         "etc/init.d/z2k" \
         "etc/init.d/z2k-warp" \
@@ -2401,8 +2401,8 @@ z2k_ow_extract_target_payload() {
         echo "z2k-openwrt: не удалось распаковать проверенный архив во временный каталог $_stage; код ошибки $_extract_rc" >&2
         return 1
     fi
+    [ -x "$_stage/usr/bin/z2ow" ] || [ -x "$_stage/usr/bin/z2kow" ] || return 1
     for _required in \
-        "usr/bin/z2kow" \
         "usr/sbin/install_release" \
         "etc/init.d/z2k" \
         "etc/init.d/z2k-warp" \
@@ -2434,7 +2434,7 @@ z2k_ow_remove_owned_paths() {
     while IFS= read -r _rel; do
         [ -n "$_rel" ] || continue
         case "$_rel" in
-            /usr/lib/z2k|/opt/zapret2|/usr/bin/z2kow|/usr/sbin/install_release|\
+            /usr/lib/z2k|/opt/zapret2|/usr/bin/z2ow|/usr/sbin/install_release|\
             /etc/init.d/z2k|/etc/init.d/z2k-warp|/etc/init.d/z2k-webpanel|/etc/hotplug.d/iface/90-z2k|\
             /etc/sysctl.d/99-z2k.conf|/usr/share/nftables.d/chain-pre/forward/90-z2k-warp.nft) ;;
             *) echo "z2k-openwrt: неизвестный принадлежащий релизу путь оставлен без изменений: $_rel" >&2; return 1 ;;
@@ -2522,8 +2522,8 @@ z2k_ow_extract_target_payload_direct() {
         echo "z2k-openwrt: не удалось восстановить проверенный выпуск в $_direct_root; код ошибки $_direct_extract_rc" >&2
         return 1
     fi
+    [ -x "$_direct_root/usr/bin/z2ow" ] || [ -x "$_direct_root/usr/bin/z2kow" ] || return 1
     for _direct_expected in \
-        "usr/bin/z2kow" \
         "usr/sbin/install_release" \
         "etc/init.d/z2k" \
         "etc/init.d/z2k-warp" \

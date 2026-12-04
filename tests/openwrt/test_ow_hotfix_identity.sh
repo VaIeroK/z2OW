@@ -32,7 +32,7 @@ make_archive() {
         "$STAGE/usr/lib/z2k/platform/openwrt/bin/linux-arm64/z2k-warpd" \
         "$STAGE/usr/lib/z2k/platform/openwrt/bin/linux-arm64/z2k-warp-controller" \
         "$STAGE/opt/zapret2/binaries/linux-arm64/nfqws2" "$STAGE/opt/zapret2/binaries/linux-arm64/ip2net" \
-        "$STAGE/opt/zapret2/binaries/linux-arm64/mdig" "$STAGE/usr/bin/z2kow" \
+        "$STAGE/opt/zapret2/binaries/linux-arm64/mdig" "$STAGE/usr/bin/z2ow" \
         "$STAGE/usr/sbin/install_release" "$STAGE/etc/init.d/z2k" \
         "$STAGE/etc/init.d/z2k-warp" "$STAGE/etc/init.d/z2k-webpanel"; do
         printf '#!/bin/sh\nexit 0\n' > "$_p"; chmod 755 "$_p"
@@ -48,7 +48,7 @@ import json, sys
 src, dst, sha, size = sys.argv[1:]
 d = json.load(open(src, encoding="utf-8"))
 d.pop("artifacts", None)
-d["artifact"] = {"filename":"openwrt-rootfs.tar.gz", "url":"https://github.com/t0fox/z2kOW/releases/download/openwrt-"+"a"*40+"/openwrt-rootfs.tar.gz", "sha256":sha, "size_bytes":int(size)}
+d["artifact"] = {"filename":"openwrt-rootfs.tar.gz", "url":"https://github.com/t0fox/z2ow/releases/download/openwrt-"+"a"*40+"/openwrt-rootfs.tar.gz", "sha256":sha, "size_bytes":int(size)}
 d["signing"] = {"key_id":"0"*64}
 open(dst,"w",encoding="utf-8").write(json.dumps(d))
 PY

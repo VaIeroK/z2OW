@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class UnifiedArchitectureTests(unittest.TestCase):
     def test_public_bootstrap_delegates_to_the_canonical_openwrt_installer(self) -> None:
-        launcher = (ROOT / "z2kow.sh").read_text(encoding="utf-8")
+        launcher = (ROOT / "z2ow.sh").read_text(encoding="utf-8")
         self.assertIn("scripts/openwrt/install.sh", launcher)
         self.assertNotIn("package/openwrt/keys", launcher)
         self.assertNotIn("z2k-feed.pem", launcher)
         self.assertNotIn("SHA256SUMS", launcher)
-        self.assertIn('exec /usr/bin/z2kow "$@"', launcher)
+        self.assertIn('exec /usr/bin/z2ow "$@"', launcher)
         self.assertIn('INSTALLER="$TMP_DIR/install.sh"', launcher)
         self.assertIn('sh "$INSTALLER" "$@"', launcher)
 
@@ -72,7 +72,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         self.assertEqual(artifact["filename"], "openwrt-rootfs.tar.gz")
         self.assertRegex(
             artifact["url"],
-            r"^https://github\.com/t0fox/z2kOW/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
+            r"^https://github\.com/t0fox/z2ow/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
         )
         self.assertRegex(artifact["sha256"], r"^[0-9a-f]{64}$")
         self.assertIsInstance(artifact["size_bytes"], int)
@@ -150,7 +150,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         self.assertNotIn("z2k_ow_manifest_file_sha", runtime + manifest)
         self.assertNotIn("files/z2k-warp.sh", openwrt_map.split("_z2k_install_paths_openwrt()", 1)[1])
         env = (ROOT / "platform/openwrt/env.sh").read_text(encoding="utf-8")
-        self.assertIn("https://raw.githubusercontent.com/t0fox/z2kOW/${Z2K_AU_BRANCH}", env)
+        self.assertIn("https://raw.githubusercontent.com/t0fox/z2ow/${Z2K_AU_BRANCH}", env)
         self.assertIn('Z2K_AU_BRANCH="${Z2K_AU_BRANCH:-main}"', env)
 
     def test_openwrt_upstream_apply_entry_routes_to_the_full_release_installer(self) -> None:
@@ -175,7 +175,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         release = (ROOT / "platform/openwrt/release.sh").read_text(encoding="utf-8")
         updater = (ROOT / "platform/openwrt/update.sh").read_text(encoding="utf-8")
         panel = (ROOT / "platform/openwrt/webpanel.sh").read_text(encoding="utf-8")
-        cli = (ROOT / "platform/openwrt/z2kow.sh").read_text(encoding="utf-8")
+        cli = (ROOT / "platform/openwrt/z2ow.sh").read_text(encoding="utf-8")
         reader = (ROOT / "platform/openwrt/release_state.sh").read_text(encoding="utf-8")
         self.assertTrue("z2k_ow_release_state_write()" in release, "installer needs one atomic state writer")
         self.assertTrue('printf \'tag=%s\\nseq=%s\\n\'' in release, "state must carry only tag and upstream seq")
@@ -252,7 +252,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
             "Бинарник Telegram proxy должен собираться из локального crate",
         )
         tg_crate = ROOT / "platform/openwrt/tg-proxy"
-        self.assertIn('name = "z2kow-tg-transparent"', (tg_crate / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertIn('name = "z2ow-tg-transparent"', (tg_crate / "Cargo.toml").read_text(encoding="utf-8"))
         self.assertTrue((tg_crate / "Cargo.lock").is_file())
         self.assertIn('build --locked', (ROOT / "scripts/openwrt/build_tg_ws_proxy.sh").read_text(encoding="utf-8"))
         tg_targets = (ROOT / "platform/openwrt/tg-rust-targets.tsv").read_text(encoding="utf-8")

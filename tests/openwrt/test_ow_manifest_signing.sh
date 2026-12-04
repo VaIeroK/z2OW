@@ -94,7 +94,7 @@ z2k_ow_manifest_verify_signature "$T/traversal.json" "$T/UPDATES.json.sig" \
 python3 - "$T" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-base = "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + "/"
+base = "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + "/"
 arches = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
 records = {}
 for i, arch in enumerate(arches, 1):
@@ -138,7 +138,7 @@ PY
 if z2k_ow_manifest_select_artifact "$T/legacy.json" arm64; then
     assert_eq "legacy manifest selects legacy mode" legacy "$Z2K_OW_ARTIFACT_MODE"
     assert_eq "legacy manifest keeps the old full archive URL" \
-        "https://github.com/t0fox/z2kOW/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs.tar.gz" \
+        "https://github.com/t0fox/z2ow/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs.tar.gz" \
         "$Z2K_OW_ARTIFACT_URL"
     assert_eq "legacy digest is normalized once by the selector" "$(printf 'f%.0s' $(seq 1 64))" "$Z2K_OW_ARTIFACT_SHA256"
 else
@@ -147,7 +147,7 @@ fi
 if z2k_ow_manifest_select_artifact "$T/transition.json" arm64; then
     assert_eq "transition manifest prefers per-architecture mode" per-arch "$Z2K_OW_ARTIFACT_MODE"
     assert_eq "transition manifest selects only arm64 asset" \
-        "https://github.com/t0fox/z2kOW/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs-arm64.tar.gz" \
+        "https://github.com/t0fox/z2ow/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs-arm64.tar.gz" \
         "$Z2K_OW_ARTIFACT_URL"
     assert_eq "selected architecture digest is exact" "$(printf '1%.0s' $(seq 1 64))" "$Z2K_OW_ARTIFACT_SHA256"
     assert_eq "selected unpacked size is available to preflight" 2001 "$Z2K_OW_ARTIFACT_UNPACKED_SIZE_BYTES"
@@ -156,7 +156,7 @@ else
 fi
 if z2k_ow_manifest_select_artifact "$T/per-arch.json" x86_64; then
     assert_eq "per-arch-only manifest selects x86_64" \
-        "https://github.com/t0fox/z2kOW/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs-x86_64.tar.gz" \
+        "https://github.com/t0fox/z2ow/releases/download/openwrt-$(printf 'a%.0s' $(seq 1 40))/openwrt-rootfs-x86_64.tar.gz" \
         "$Z2K_OW_ARTIFACT_URL"
     assert_eq "x86_64 selected size is independent of the legacy asset" 1003 "$Z2K_OW_ARTIFACT_SIZE_BYTES"
 else

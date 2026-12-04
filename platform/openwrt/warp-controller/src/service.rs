@@ -2248,7 +2248,7 @@ fn acquire_user_lock_with_wait(wait: Duration) -> io::Result<Option<MutationLock
     if install_transaction_active()? {
         return Err(io::Error::new(
             io::ErrorKind::WouldBlock,
-            "идёт обновление z2kOW; действие WARP отложено",
+            "идёт обновление z2ow; действие WARP отложено",
         ));
     }
     Ok(lock)
@@ -2596,15 +2596,28 @@ fn apply_domain_observer(error: &Path) -> io::Result<()> {
         nft::domain_observer_chain_owned(&current, &output_chain, "output")?.is_some();
     let forward_exists =
         nft::domain_observer_chain_owned(&current, &forward_chain, "forward")?.is_some();
+    let capture_queue = nft::warp_dns_queue_ready(&group);
     let output_matches = if output_exists {
         let chain = command_output("nft", &["list", "chain", &family, &table, &output_chain])?;
-        nft::domain_observer_chain_rules_match(&chain, &output_chain, &interfaces, &group)
+        nft::domain_observer_chain_rules_match(
+            &chain,
+            &output_chain,
+            &interfaces,
+            &group,
+            capture_queue,
+        )
     } else {
         false
     };
     let forward_matches = if forward_exists {
         let chain = command_output("nft", &["list", "chain", &family, &table, &forward_chain])?;
-        nft::domain_observer_chain_rules_match(&chain, &forward_chain, &interfaces, &group)
+        nft::domain_observer_chain_rules_match(
+            &chain,
+            &forward_chain,
+            &interfaces,
+            &group,
+            capture_queue,
+        )
     } else {
         false
     };
@@ -2618,6 +2631,7 @@ fn apply_domain_observer(error: &Path) -> io::Result<()> {
         forward_chain: &forward_chain,
         group: &group,
         devices: &interfaces,
+        capture_queue,
         table_exists: exists,
         output_exists,
         forward_exists,

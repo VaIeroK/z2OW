@@ -109,7 +109,7 @@ if [ -f "$STATE/config-path" ]; then
     [ ! -f "$STATE/owned" ] || cp "$STATE/owned" "$TMP/owned"
 fi
 if [ "$MODE" = remove ] && [ ! -s "$TMP/owned" ]; then
-    schema=cleanup; result 'нет принадлежащих z2kOW rewrites'; exit 0
+    schema=cleanup; result 'нет принадлежащих z2ow rewrites'; exit 0
 fi
 if running; then was_running=1; fi
 if [ -z "$bin" ] || [ ! -x "$bin" ]; then

@@ -35,7 +35,7 @@ _run_manifest_case() {
     _trusted_ids="${2:-$KEY_ID}"
     _work="$T/$_mode"
     mkdir -p "$_work"
-    T="$T" MODE="$_mode" BASE=https://origin.invalid/z2kOW/main \
+    T="$T" MODE="$_mode" BASE=https://origin.invalid/z2ow/main \
         TMP="$_work" BOOTSTRAP_TRUSTED_KEY_IDS="$_trusted_ids" \
         sh -c '
             MANIFEST="$TMP/UPDATES.json"
@@ -47,17 +47,17 @@ _run_manifest_case() {
             download() {
                 printf "%s\n" "$1" >> "$TMP/sources.log"
                 case "$1" in
-                    https://origin.invalid/z2kOW/main/UPDATES.json)
+                    https://origin.invalid/z2ow/main/UPDATES.json)
                         cp "$T/origin.json" "$2" ;;
-                    https://origin.invalid/z2kOW/main/scripts/openwrt/release-keys/*)
+                    https://origin.invalid/z2ow/main/scripts/openwrt/release-keys/*)
                         cp "$T/test.pub" "$2" ;;
-                    https://origin.invalid/z2kOW/main/UPDATES.json.sig)
+                    https://origin.invalid/z2ow/main/UPDATES.json.sig)
                         if [ "$MODE" = direct ]; then cp "$T/origin.sig" "$2"; else cp "$T/invalid.sig" "$2"; fi ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json)
+                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json)
                         if [ "$MODE" = direct ]; then return 1; else cp "$T/mirror.json" "$2"; fi ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/scripts/openwrt/release-keys/*)
+                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*)
                         cp "$T/test.pub" "$2" ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json.sig)
+                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig)
                         if [ "$MODE" = reject ]; then cp "$T/invalid.sig" "$2"; else cp "$T/mirror.sig" "$2"; fi ;;
                     *) return 1 ;;
                 esac
@@ -72,11 +72,11 @@ if _run_manifest_case mirror; then
 else
     _t_bad "подпись прямого источника отклонена, зеркало выбрано"
 fi
-assert_eq "сначала запрашивается быстрое зеркало" "https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json" "$(head -n 1 "$T/mirror/sources.log")"
+assert_eq "сначала запрашивается быстрое зеркало" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json" "$(head -n 1 "$T/mirror/sources.log")"
 assert_eq "в выбранном манифесте байты подписанного зеркала" \
     "$(cat "$T/mirror.json")" "$(cat "$T/mirror/UPDATES.json")"
 assert_contains "манифест привязан к подтверждённому зеркалу" \
-    "$T/mirror/sources.log" "https://cdn.jsdelivr.net/gh/t0fox/z2kOW@main/UPDATES.json.sig"
+    "$T/mirror/sources.log" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig"
 
 if _run_manifest_case direct; then
     _t_ok "при отказе CDN принят подписанный raw-origin"
@@ -86,7 +86,7 @@ fi
 assert_eq "raw-origin fallback сохранил подписанный manifest" \
     "$(cat "$T/origin.json")" "$(cat "$T/direct/UPDATES.json")"
 assert_contains "raw-origin fallback скачал подпись" \
-    "$T/direct/sources.log" "https://origin.invalid/z2kOW/main/UPDATES.json.sig"
+    "$T/direct/sources.log" "https://origin.invalid/z2ow/main/UPDATES.json.sig"
 
 if _run_manifest_case reject; then
     _t_bad "отклоняются неподписанные пары со всех источников"
@@ -105,7 +105,7 @@ else
     _t_bad "явный приёмочный источник проверяется первым"
 fi
 assert_eq "явный источник сохраняет приоритет" \
-    "https://origin.invalid/z2kOW/main/UPDATES.json" \
+    "https://origin.invalid/z2ow/main/UPDATES.json" \
     "$(head -n 1 "$T/override/sources.log")"
 
 _untrusted_id="$(printf '%064d' 0)"

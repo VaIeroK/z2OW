@@ -2,11 +2,11 @@
 
 ## Goal
 
-Bring z2kOW's OpenWrt diagnostics to the same diagnostic meaning and usefulness as upstream `necronicle/z2k` `p-86.14` (`5e058c1c3944e0f0362cf9665b84108fc6e9b3dc`), while retaining OpenWrt-native evidence and the existing working runtime probes.
+Bring z2ow's OpenWrt diagnostics to the same diagnostic meaning and usefulness as upstream `necronicle/z2k` `p-86.14` (`5e058c1c3944e0f0362cf9665b84108fc6e9b3dc`), while retaining OpenWrt-native evidence and the existing working runtime probes.
 
 ## Current Context
 
-- z2kOW `main` already selects product release `p-86.14`, sequence `137`.
+- z2ow `main` already selects product release `p-86.14`, sequence `137`.
 - The OpenWrt adapter already proves procd/runtime readiness, live `nfqws2` process details, strategy and circular-pool counts, detected autocircular state paths, WARP `route_ready`, nftables state, and offload state. These probes are the baseline to preserve.
 - The current OpenWrt health path prints DNS and Insta details before the main diagnostic sections. Its firewall summary counts eight matching queue rules and all ruleset counters, without proving the owned incoming/outgoing paths or their traffic.
 - The source-of-truth firewall contract is `z2k_ow_fw_verify()` in `platform/openwrt/firewall.sh`: the configured zapret2 table, `nozapret`/`nozapret6`, WAN sets, `postnat_hook -> postnat`, `prenat_hook -> prenat`, and the configured queue number.
@@ -28,13 +28,13 @@ For autocircular, render entries from the path selected by `_ow_autocircular_det
 
 For Telegram, identify the tunnel PID only when the command line has `tg-mtproxy-client` with `--listen=:1443`. Add the upstream three-packet VPS ping and HTTPS relay `Date` skew probe with the ±120 second threshold. Read recent meaningful log lines from the actual OpenWrt log path. Keep ordinary output compact; report output may include longer tails and must mask addresses wherever the common upstream report does.
 
-For nftables, use only `${Z2K_ZAPRET_NFT_TABLE:-zapret2}` and z2kOW-owned chains. Report reachable outgoing (`postnat_hook -> postnat`) and incoming (`prenat_hook -> prenat`) queue paths separately, checking the configured queue number and hook jumps. Keep the queue consumer PID as a separate live-process proof. Report actual packet and byte counters for owned NFQUEUE paths (and owned offload-exemption paths only when they can be identified reliably); never count fw4 or unrelated queue rules. A zero counter is informational and must not alone make health fail.
+For nftables, use only `${Z2K_ZAPRET_NFT_TABLE:-zapret2}` and z2ow-owned chains. Report reachable outgoing (`postnat_hook -> postnat`) and incoming (`prenat_hook -> prenat`) queue paths separately, checking the configured queue number and hook jumps. Keep the queue consumer PID as a separate live-process proof. Report actual packet and byte counters for owned NFQUEUE paths (and owned offload-exemption paths only when they can be identified reliably); never count fw4 or unrelated queue rules. A zero counter is informational and must not alone make health fail.
 
 WARP detail must expose the concrete OpenWrt routing proofs behind the existing `route_ready` state, such as the applicable tunnel device, policy rule/route, nft mark/forward path, selected address sets, and device selections. Reuse the current WARP status/verifier state so health and detailed output cannot disagree; do not create a second verifier.
 
 Preserve the existing OpenWrt Insta/dnsmasq registration, runtime config, managed-hostname and refresh checks. Present how many managed hosts have records and whether the live dnsmasq configuration loads those records. DNS, pins and backend/AdGuard detail must answer whether clients can receive the managed pins; a missing rewrite count alone is not a failure.
 
-The all-logs report must retain the upstream algorithm: z2kOW-owned current log paths, last 4,000 lines, seven-day window, both supported date formats, the specified error/failure terms, noise exclusions, 200-character line cap, repeat aggregation, compact/full versus longer/report tails, and report-mode address masking. Include current OpenWrt subsystem logs and exclude Keenetic-only paths.
+The all-logs report must retain the upstream algorithm: z2ow-owned current log paths, last 4,000 lines, seven-day window, both supported date formats, the specified error/failure terms, noise exclusions, 200-character line cap, repeat aggregation, compact/full versus longer/report tails, and report-mode address masking. Include current OpenWrt subsystem logs and exclude Keenetic-only paths.
 
 ### Non-goals
 

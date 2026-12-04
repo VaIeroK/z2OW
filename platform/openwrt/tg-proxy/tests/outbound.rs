@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use z2kow_tg_transparent::outbound::OutboundConnector;
+use z2ow_tg_transparent::outbound::OutboundConnector;
 
 #[tokio::test]
 async fn direct_connector_relays_bytes_to_a_local_tcp_service() {

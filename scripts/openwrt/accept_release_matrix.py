@@ -102,7 +102,7 @@ def run_matrix(manifest: Path, artifact_dir: Path, *, jobs: int = 4, runner: Run
     aggregate_path = artifact_dir / "candidate-acceptance.json"
     aggregate_path.unlink(missing_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="z2kow-openwrt-accept-matrix-") as receipt_name:
+    with tempfile.TemporaryDirectory(prefix="z2ow-openwrt-accept-matrix-") as receipt_name:
         receipt_dir = Path(receipt_name)
 
         def check(arch: str) -> tuple[int, str]:
@@ -121,7 +121,7 @@ def run_matrix(manifest: Path, artifact_dir: Path, *, jobs: int = 4, runner: Run
                 return 127, f"не удалось запустить приёмку: {error}\n"
             return result.returncode, result.stdout or ""
 
-        with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix="z2kow-openwrt-accept") as pool:
+        with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix="z2ow-openwrt-accept") as pool:
             futures = {pool.submit(check, arch): arch for arch in ARCHITECTURES}
             for future in as_completed(futures):
                 results[futures[future]] = future.result()

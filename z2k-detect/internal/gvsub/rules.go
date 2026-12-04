@@ -1,175 +1,154 @@
 package gvsub
 
-// Правила подмены принадлежат отдельной nftables-таблице; fw4 её не меняет.
+// DNS interception only; no address substitution.
 import (
 	"fmt"
-	"net/netip"
 	"os/exec"
 	"strings"
-	"time"
 )
 
-const (
-	Table       = "z2k_gvsub"
-	ExcludeMark = "0x10000000"
-	DNSQueue    = 210
-	EngineQueue = 200
-)
-
-// Rules управляет только таблицей, принадлежащей службе подмены.
 type Rules interface {
-	Add(bad, good netip.Addr) error
-	Del(bad, good netip.Addr) error
-	RejectQUIC(addr netip.Addr) error
-	AllowQUIC(addr netip.Addr) error
 	Ensure() (bool, error)
 	Teardown()
 }
 
-// NFTables — адаптер для fw4; команды nft -f применяются транзакционно.
-type NFTables struct {
-	Queue       uint16
-	EngineQueue uint16
-	NoV6        bool
-	Run         func(args []string, input string) ([]byte, error)
+// IPTables — правила через iptables/ip6tables.
+type IPTables struct {
+	Queue string                                           // очередь ответов DNS
+	NoV6  bool                                             // IPv6 выключен в z2k: ip6tables не трогаем
+	Run   func(bin string, args ...string) error           // подменяется в тестах
+	Out   func(bin string, args ...string) (string, error) // то же, с выводом
 }
 
-func (r NFTables) run(args []string, input string) ([]byte, error) {
-	if r.Run != nil {
-		return r.Run(args, input)
-	}
-	cmd := exec.Command("nft", args...)
-	if input != "" {
-		cmd.Stdin = strings.NewReader(input)
-	}
-	out, err := cmd.CombinedOutput()
+func runCmd(bin string, args ...string) error {
+	out, err := exec.Command(bin, args...).CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("nft %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%s %s: %v: %s", bin, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
-	return out, nil
-}
-
-func (r NFTables) queues() (int, int) {
-	dns, engine := int(r.Queue), int(r.EngineQueue)
-	if dns == 0 {
-		dns = DNSQueue
-	}
-	if engine == 0 {
-		engine = EngineQueue
-	}
-	return dns, engine
-}
-
-func (r NFTables) script() string {
-	dns, engine := r.queues()
-	lines := []string{
-		"add table inet " + Table,
-		"add map inet " + Table + " map4 { type ipv4_addr : ipv4_addr; }",
-		"add set inet " + Table + " quic4 { type ipv4_addr; }",
-		"add set inet " + Table + " reset4 { type ipv4_addr . inet_service . ipv4_addr . inet_service; flags timeout; timeout 15s; }",
-		"add chain inet " + Table + " dns { type filter hook output priority mangle; policy accept; }",
-		"add chain inet " + Table + " prerouting { type filter hook prerouting priority mangle - 1; policy accept; }",
-		"add chain inet " + Table + " nat_prerouting { type nat hook prerouting priority dstnat - 1; policy accept; }",
-		"add chain inet " + Table + " forward { type filter hook forward priority filter - 1; policy accept; }",
-		fmt.Sprintf("add rule inet %s dns udp sport 53 queue num %d bypass", Table, dns),
-		fmt.Sprintf("add rule inet %s prerouting ip daddr @map4 tcp dport 443 ct state new ct mark set ct mark | %s", Table, ExcludeMark),
-		fmt.Sprintf("add rule inet %s prerouting ip daddr @map4 udp dport 443 ct state new ct mark set ct mark | %s", Table, ExcludeMark),
-		fmt.Sprintf("add rule inet %s prerouting ip daddr @map4 tcp dport 443 ct mark & %s == %s ct original packets 0-20 queue num %d bypass", Table, ExcludeMark, ExcludeMark, engine),
-		fmt.Sprintf("add rule inet %s prerouting ip daddr @map4 udp dport 443 ct mark & %s == %s ct original packets 0-20 queue num %d bypass", Table, ExcludeMark, ExcludeMark, engine),
-		fmt.Sprintf("add rule inet %s nat_prerouting ip daddr map @map4 tcp dport 443 dnat ip to ip daddr map @map4", Table),
-		fmt.Sprintf("add rule inet %s nat_prerouting ip daddr map @map4 udp dport 443 dnat ip to ip daddr map @map4", Table),
-		fmt.Sprintf("add rule inet %s forward ip daddr @quic4 udp dport 443 reject with icmp type port-unreachable", Table),
-		fmt.Sprintf("add rule inet %s forward ip saddr . tcp sport . ip daddr . tcp dport @reset4 reject with tcp reset", Table),
-	}
-	if !r.NoV6 {
-		lines = append(lines,
-			"add map inet "+Table+" map6 { type ipv6_addr : ipv6_addr; }",
-			"add set inet "+Table+" quic6 { type ipv6_addr; }",
-			"add set inet "+Table+" reset6 { type ipv6_addr . inet_service . ipv6_addr . inet_service; flags timeout; timeout 15s; }",
-			fmt.Sprintf("add rule inet %s prerouting ip6 daddr @map6 tcp dport 443 ct state new ct mark set ct mark | %s", Table, ExcludeMark),
-			fmt.Sprintf("add rule inet %s prerouting ip6 daddr @map6 udp dport 443 ct state new ct mark set ct mark | %s", Table, ExcludeMark),
-			fmt.Sprintf("add rule inet %s prerouting ip6 daddr @map6 tcp dport 443 ct mark & %s == %s ct original packets 0-20 queue num %d bypass", Table, ExcludeMark, ExcludeMark, engine),
-			fmt.Sprintf("add rule inet %s prerouting ip6 daddr @map6 udp dport 443 ct mark & %s == %s ct original packets 0-20 queue num %d bypass", Table, ExcludeMark, ExcludeMark, engine),
-			fmt.Sprintf("add rule inet %s nat_prerouting ip6 daddr map @map6 tcp dport 443 dnat ip6 to ip6 daddr map @map6", Table),
-			fmt.Sprintf("add rule inet %s nat_prerouting ip6 daddr map @map6 udp dport 443 dnat ip6 to ip6 daddr map @map6", Table),
-			fmt.Sprintf("add rule inet %s forward ip6 daddr @quic6 udp dport 443 reject with icmpv6 type port-unreachable", Table),
-			fmt.Sprintf("add rule inet %s forward ip6 saddr . tcp sport . ip6 daddr . tcp dport @reset6 reject with tcp reset", Table),
-		)
-	}
-	return strings.Join(lines, "\n") + "\n"
-}
-
-func (r NFTables) Ensure() (bool, error) {
-	out, err := r.run([]string{"list", "tables"}, "")
-	if err != nil {
-		return false, err
-	}
-	if strings.Contains(string(out), "table inet "+Table) {
-		return false, nil
-	}
-	if _, err := r.run([]string{"-f", "-"}, r.script()); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func (r NFTables) Teardown() { _, _ = r.run([]string{"delete", "table", "inet", Table}, "") }
-
-func (r NFTables) apply(op string, bad, good netip.Addr) error {
-	if !bad.IsValid() || !good.IsValid() || bad.Is4In6() || good.Is4In6() || bad.IsUnspecified() || good.IsUnspecified() || bad == good || bad.Is6() != good.Is6() {
-		return fmt.Errorf("некорректная пара адресов %s → %s", bad, good)
-	}
-	if bad.Is6() && r.NoV6 {
-		return nil
-	}
-	mapName := "map4"
-	if bad.Is6() {
-		mapName = "map6"
-	}
-	_, err := r.run([]string{"-f", "-"}, fmt.Sprintf("%s element inet %s %s { %s : %s }\n", op, Table, mapName, bad, good))
-	return err
-}
-
-func (r NFTables) Add(bad, good netip.Addr) error { return r.apply("add", bad, good) }
-func (r NFTables) Del(bad, good netip.Addr) error { return r.apply("delete", bad, good) }
-
-func (r NFTables) quic(op string, addr netip.Addr) error {
-	if !addr.IsValid() || addr.Is4In6() || addr.IsUnspecified() {
-		return fmt.Errorf("некорректный адрес QUIC %s", addr)
-	}
-	if addr.Is6() && r.NoV6 {
-		return nil
-	}
-	setName := "quic4"
-	if addr.Is6() {
-		setName = "quic6"
-	}
-	_, err := r.run([]string{"-f", "-"}, fmt.Sprintf("%s element inet %s %s { %s }\n", op, Table, setName, addr))
-	return err
-}
-
-func (r NFTables) RejectQUIC(addr netip.Addr) error { return r.quic("add", addr) }
-func (r NFTables) AllowQUIC(addr netip.Addr) error  { return r.quic("delete", addr) }
-
-const ResetHold = 15 * time.Second
-
-func (r NFTables) Reset(f Flow) error {
-	if f.Proto != "tcp" || f.Dst.Is6() && r.NoV6 {
-		return nil
-	}
-	if !f.Src.IsValid() || !f.Dst.IsValid() || f.Src.Is6() != f.Dst.Is6() || f.Sport == 0 || f.Dport == 0 {
-		return fmt.Errorf("некорректный поток для сброса")
-	}
-	setName := "reset4"
-	if f.Dst.Is6() {
-		setName = "reset6"
-	}
-	entry := fmt.Sprintf("%s . %d . %s . %d", f.Src, f.Sport, f.Dst, f.Dport)
-	if _, err := r.run([]string{"-f", "-"}, fmt.Sprintf("add element inet %s %s { %s timeout %s }\n", Table, setName, entry, ResetHold)); err != nil {
-		return err
-	}
-	time.AfterFunc(ResetHold, func() {
-		_, _ = r.run([]string{"-f", "-"}, fmt.Sprintf("delete element inet %s %s { %s }\n", Table, setName, entry))
-	})
 	return nil
+}
+
+func outCmd(bin string, args ...string) (string, error) {
+	out, err := exec.Command(bin, args...).Output()
+	return string(out), err
+}
+
+func (r IPTables) run(bin string, args ...string) error {
+	if r.Run != nil {
+		return r.Run(bin, args...)
+	}
+	return runCmd(bin, args...)
+}
+
+func (r IPTables) out(bin string, args ...string) (string, error) {
+	if r.Out != nil {
+		return r.Out(bin, args...)
+	}
+	return outCmd(bin, args...)
+}
+
+func (r IPTables) bins() []string {
+	if r.NoV6 {
+		return []string{"iptables"}
+	}
+	return []string{"iptables", "ip6tables"}
+}
+
+// dnsRule — очередь ответов DNS роутера устройствам в mangle OUTPUT (те же
+// аргументы, что в S99zapret2, z2k_gvsub_dns_rule).
+// DNS wire suffix: c.youtube.com, including label lengths and root terminator.
+const cacheDNSHex = "|016307796f757475626503636f6d00|"
+
+var dnsChains = [...]string{"OUTPUT", "FORWARD"}
+
+func (r IPTables) dnsRule(kind string) []string {
+	return r.dnsChainRule("OUTPUT", kind)
+}
+
+func (r IPTables) dnsChainRule(chain, kind string) []string {
+	q := r.Queue
+	if q == "" {
+		q = "210"
+	}
+	// В OUTPUT: ! -o lo исключает ответы на собственные запросы службы через lo.
+	// В FORWARD: -o br+ ограничивает перехват ответами в сегменты LAN (ответы
+	// опубликованного из LAN DNS-сервера внешним клиентам в WAN не совпадают),
+	// а --ctstate ESTABLISHED принимает только ответы открытых изнутри обменов,
+	// так как mangle FORWARD выполняется до межсетевого экрана filter FORWARD.
+	match, value := "--string", "googlevideo"
+	if kind == "cache" {
+		match, value = "--hex-string", cacheDNSHex
+	} else if kind == "gvt1" {
+		match, value = "--hex-string", "|046776743103636f6d00|"
+	}
+	var args []string
+	if chain == "FORWARD" {
+		args = []string{"-o", "br+", "-p", "udp", "--sport", "53", "-m", "conntrack", "--ctstate", "ESTABLISHED"}
+	} else {
+		args = []string{"!", "-o", "lo", "-p", "udp", "--sport", "53"}
+	}
+	return append(args, "-m", "string", "--algo", "bm", "--icase", match, value,
+		"-j", "NFQUEUE", "--queue-num", q, "--queue-bypass")
+}
+
+func withoutICase(rule []string) []string {
+	out := make([]string, 0, len(rule))
+	for _, arg := range rule {
+		if arg != "--icase" {
+			out = append(out, arg)
+		}
+	}
+	return out
+}
+
+// Old hooks are removed on upgrade/stop; never created again.
+var legacyHooks = [...]struct{ table, parent, chain string }{
+	{"nat", "PREROUTING", "Z2K_GVSUB"}, {"mangle", "PREROUTING", "Z2K_GVSUB"}, {"filter", "FORWARD", "Z2K_GVSUB_Q"},
+}
+
+func (r IPTables) Ensure() (bool, error) {
+	recreated := false
+	var firstErr error
+	for _, bin := range r.bins() {
+		for _, chain := range dnsChains {
+			for _, kind := range []string{"video", "cache", "gvt1"} {
+				rule := r.dnsChainRule(chain, kind)
+				check := append([]string{"-w", "-t", "mangle", "-C", chain}, rule...)
+				if r.run(bin, check...) != nil {
+					ins := append([]string{"-w", "-t", "mangle", "-I", chain, "1"}, rule...)
+					if err := r.run(bin, ins...); err != nil {
+						if firstErr == nil {
+							firstErr = err
+						}
+					} else {
+						recreated = true
+					}
+				}
+			}
+		}
+	}
+	return recreated, firstErr
+}
+
+// Teardown — каркас целиком: очередь DNS, крючки и цепочки.
+func (r IPTables) Teardown() {
+	for _, bin := range r.bins() {
+		for _, chain := range dnsChains {
+			for _, kind := range []string{"video", "cache", "gvt1"} {
+				rule := r.dnsChainRule(chain, kind)
+				for _, shape := range [][]string{rule, withoutICase(rule)} {
+					del := append([]string{"-w", "-t", "mangle", "-D", chain}, shape...)
+					for i := 0; i < 8 && r.run(bin, del...) == nil; i++ {
+					}
+				}
+			}
+		}
+		for _, h := range legacyHooks {
+			t, parent, chain := h.table, h.parent, h.chain
+			for i := 0; i < 8 && r.run(bin, "-w", "-t", t, "-D", parent, "-j", chain) == nil; i++ {
+			}
+			_ = r.run(bin, "-w", "-t", t, "-F", chain)
+			_ = r.run(bin, "-w", "-t", t, "-X", chain)
+		}
+	}
 }

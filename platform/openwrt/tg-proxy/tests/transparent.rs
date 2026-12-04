@@ -1,22 +1,22 @@
 use cipher::StreamCipher;
 use clap::Parser;
 use std::net::{IpAddr, SocketAddr};
-use z2kow_tg_transparent::crypto::{
+use z2ow_tg_transparent::crypto::{
     ProtoTag, generate_client_handshake, generate_relay_init, make_cipher,
 };
-use z2kow_tg_transparent::dc_map::{DcEndpoint, DcMapStore, DcSnapshot};
-use z2kow_tg_transparent::splitter::MsgSplitter;
-use z2kow_tg_transparent::transparent::{
+use z2ow_tg_transparent::dc_map::{DcEndpoint, DcMapStore, DcSnapshot};
+use z2ow_tg_transparent::splitter::MsgSplitter;
+use z2ow_tg_transparent::transparent::{
     direct_stream_ciphers, parse_client_init, parse_client_init_with_secrets,
 };
 
 #[test]
 fn transparent_mode_is_implicit_and_legacy_switch_is_rejected() {
     let config =
-        z2kow_tg_transparent::config::Config::try_from_cli_line("--host :: --port 1443").unwrap();
+        z2ow_tg_transparent::config::Config::try_from_cli_line("--host :: --port 1443").unwrap();
     assert_eq!(config.port, 1443);
     assert!(
-        z2kow_tg_transparent::config::Config::try_from_cli_line("--transparent").is_err(),
+        z2ow_tg_transparent::config::Config::try_from_cli_line("--transparent").is_err(),
         "единственный режим не должен требовать переключателя"
     );
 }
@@ -137,55 +137,55 @@ fn transparent_init_rejects_wrong_secret_obfuscated2() {
 #[test]
 fn transparent_mode_maps_destination_to_one_of_the_known_dc_fallbacks() {
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "149.154.175.52".parse().unwrap()
         ),
         Some((1, true))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "149.154.167.151".parse().unwrap()
         ),
         Some((2, true))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "149.154.167.51".parse().unwrap()
         ),
         Some((2, false))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "149.154.175.102".parse().unwrap()
         ),
         Some((3, true))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "149.154.164.250".parse().unwrap()
         ),
         Some((4, true))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "91.108.56.102".parse().unwrap()
         ),
         Some((5, true))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "91.105.192.100".parse().unwrap()
         ),
         Some((203, false))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "2001:67c:4e8:f002::a".parse().unwrap()
         ),
         Some((2, false))
     );
     assert_eq!(
-        z2kow_tg_transparent::transparent::dc_route_for_destination(
+        z2ow_tg_transparent::transparent::dc_route_for_destination(
             "198.51.100.25".parse().unwrap()
         ),
         None
@@ -239,27 +239,27 @@ fn transparent_init_preserves_dynamic_dc_and_rejects_random_data() {
 #[test]
 fn transparent_mode_uses_the_configured_port_policy() {
     let configured = [58321, 60001];
-    assert!(z2kow_tg_transparent::transparent::supports_destination_port(58321, &configured));
-    assert!(!z2kow_tg_transparent::transparent::supports_destination_port(80, &configured));
-    assert!(!z2kow_tg_transparent::transparent::supports_destination_port(60002, &configured));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(58321, &configured));
+    assert!(!z2ow_tg_transparent::transparent::supports_destination_port(80, &configured));
+    assert!(!z2ow_tg_transparent::transparent::supports_destination_port(60002, &configured));
 }
 
 #[test]
 fn transparent_mode_checks_telegram_cidrs_for_both_address_families() {
     let cidrs = vec!["192.0.2.0/24".to_string(), "2001:db8::/32".to_string()];
-    assert!(z2kow_tg_transparent::transparent::is_telegram_destination(
+    assert!(z2ow_tg_transparent::transparent::is_telegram_destination(
         "192.0.2.15".parse::<IpAddr>().unwrap(),
         &cidrs
     ));
-    assert!(z2kow_tg_transparent::transparent::is_telegram_destination(
+    assert!(z2ow_tg_transparent::transparent::is_telegram_destination(
         "2001:db8:1::15".parse::<IpAddr>().unwrap(),
         &cidrs
     ));
-    assert!(!z2kow_tg_transparent::transparent::is_telegram_destination(
+    assert!(!z2ow_tg_transparent::transparent::is_telegram_destination(
         "198.51.100.15".parse::<IpAddr>().unwrap(),
         &cidrs
     ));
-    assert!(!z2kow_tg_transparent::transparent::is_telegram_destination(
+    assert!(!z2ow_tg_transparent::transparent::is_telegram_destination(
         "2001:db9::15".parse::<IpAddr>().unwrap(),
         &cidrs
     ));
@@ -279,21 +279,21 @@ fn прозрачный_режим_отличает_tls_и_неизвестны�
 fn transparent_mode_preserves_original_port_for_tcp_fallback() {
     let original: SocketAddr = "192.0.2.10:58321".parse().unwrap();
     assert_eq!(
-        z2kow_tg_transparent::transparent::tcp_fallback_target("fallback.example", original),
+        z2ow_tg_transparent::transparent::tcp_fallback_target("fallback.example", original),
         ("fallback.example".to_string(), 58321)
     );
 }
 
 #[test]
 fn transparent_policy_never_accepts_tcp_80_even_if_legacy_cli_configures_it() {
-    assert!(!z2kow_tg_transparent::transparent::supports_destination_port(80, &[80, 443, 5222]));
-    assert!(z2kow_tg_transparent::transparent::supports_destination_port(443, &[80, 443, 5222]));
-    assert!(z2kow_tg_transparent::transparent::supports_destination_port(5222, &[80, 443, 5222]));
+    assert!(!z2ow_tg_transparent::transparent::supports_destination_port(80, &[80, 443, 5222]));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(443, &[80, 443, 5222]));
+    assert!(z2ow_tg_transparent::transparent::supports_destination_port(5222, &[80, 443, 5222]));
 }
 
 #[test]
 fn transparent_mode_reads_policy_arguments_from_openwrt() {
-    let config = z2kow_tg_transparent::config::Config::try_parse_from([
+    let config = z2ow_tg_transparent::config::Config::try_parse_from([
         "tg-ws-proxy",
         "--transparent-ports=58321,60001",
         "--transparent-cidrs=192.0.2.0/24,2001:db8::/32",

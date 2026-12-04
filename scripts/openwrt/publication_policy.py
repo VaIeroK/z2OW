@@ -390,13 +390,13 @@ def _category(path: str) -> str | None:
     if normalized.startswith("files/lists/"):
         return "Обновлены сетевые списки."
     if normalized.startswith(("files/ndm/", "platform/openwrt/")):
-        return "Обновлена интеграция z2kOW с OpenWrt."
+        return "Обновлена интеграция z2ow с OpenWrt."
     if normalized.startswith(("lib/", "lua/", "files/lua/")) or normalized.startswith(("files/z2k-", "files/S")):
         return "Обновлена логика z2k и конфигурация обработки трафика."
     if normalized.startswith(("rt-proxy/", "z2k-detect/", "z2k-warpd/", "rt-proxy/")):
         return "Обновлены сетевые компоненты OpenWrt."
     if normalized.startswith("scripts/openwrt/"):
-        return "Обновлена интеграция z2kOW с OpenWrt."
+        return "Обновлена интеграция z2ow с OpenWrt."
     return "Изменён состав полного OpenWrt payload."
 
 
@@ -447,7 +447,7 @@ def hotfix_release_notes(repository: Path, controlled: dict[str, Any], source_sh
     )
     return (
         "# Техническое обновление OpenWrt\n\n"
-        f"Актуальный payload z2kOW для версии {tag}.\n"
+        f"Актуальный payload z2ow для версии {tag}.\n"
         "Пользовательская версия не меняется.\n\n"
         f"{alpha_status}"
         "## Изменения\n\n"
@@ -491,7 +491,7 @@ def product_release_notes(
     changes = "\n".join(f"- {item}" for item in summary)
     openwrt_note = "Адаптирован и собран полный OpenWrt payload."
     return (
-        f"# z2kOW {tag}\n\n"
+        f"# z2ow {tag}\n\n"
         f"Адаптация upstream z2k {tag} для OpenWrt.\n\n"
         f"## Что изменилось\n\n{changes}\n\n"
         f"## OpenWrt\n\n- {openwrt_note}\n\n"

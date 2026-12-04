@@ -259,20 +259,20 @@ for _voice_arm in 1 2 3 4 5 6; do
         "$_voice_line"
 done
 
-printf "\n--- Googlevideo address replacement stays opt-in ---\n"
+printf "\n--- DNS-наблюдение для видео и Google Play включается вместе с проверкой ответа ---\n"
 Z2K_GVSUB_IPS="$MOCK_DIR/gv-ips-contract.txt"
 export Z2K_GVSUB_IPS
 _gvsub_on=$(run_generator gvsub-on 'ENABLED=1
-Z2K_GV_SUBST=1' '')
-assert_contains "GV replacement restricts the profile to its address file" \
+Z2K_GV_SERVER_REPLY2=1' '')
+assert_contains "DNS-наблюдение добавляет отдельный профиль по адресам" \
     "--ipset=$Z2K_GVSUB_IPS" "$_gvsub_on"
 assert_contains "GV address file has the IPv4 empty-set sentinel" \
     '0.0.0.0/32' "$(cat "$Z2K_GVSUB_IPS")"
 assert_contains "GV address file has the IPv6 empty-set sentinel" \
     '::/128' "$(cat "$Z2K_GVSUB_IPS")"
 _gvsub_off=$(run_generator gvsub-off 'ENABLED=1
-Z2K_GV_SUBST=0' '')
-assert_not_contains "disabled GV replacement adds no address filter" \
+Z2K_GV_SERVER_REPLY2=0' '')
+assert_not_contains "выключенная проверка не добавляет отдельный профиль" \
     '--ipset=' "$_gvsub_off"
 rm -f "$Z2K_GVSUB_IPS"
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Раннее восстановление прерванной транзакции z2kOW при загрузке OpenWrt.
+# Раннее восстановление прерванной транзакции z2ow при загрузке OpenWrt.
 # Файл запускается ссылкой S21z2kow-install-recovery до служб z2k и WebPanel.
 
 z2k_ow_boot_recovery_main() {

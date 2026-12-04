@@ -287,7 +287,7 @@ z2k_ow_offload_benchmark_prepare_yandex_probes() {
     command -v curl >/dev/null 2>&1 || { echo 'на роутере нет curl для запроса probe-конфигурации Яндекса' >&2; return 1; }
     _url="https://yandex.ru/internet/api/v0/get-probes?nocache=$(date +%s)$$&from=internet"
     if ! curl -fsS --connect-timeout 5 --max-time 20 --max-filesize 65536 \
-        -H 'User-Agent: Mozilla/5.0 z2kOW' -H 'Referer: https://yandex.ru/internet/' -H 'Accept: application/json' \
+        -H 'User-Agent: Mozilla/5.0 z2ow' -H 'Referer: https://yandex.ru/internet/' -H 'Accept: application/json' \
         -o "$_raw" "$_url" >/dev/null 2>&1; then
         rm -f "$_raw"
         echo 'не удалось получить probe-конфигурацию Яндекс Интернетометра' >&2
@@ -356,7 +356,7 @@ z2k_ow_offload_benchmark_start() {
     case "$_provider" in yandex-internetometer|cloudflare) ;; *) echo "unsupported provider" >&2; return 1 ;; esac
     z2k_ow_offload_benchmark_recover || { echo "исходный режим FLOWOFFLOAD не восстановлен" >&2; return 1; }
     z2k_ow_flowoffload_available || { echo "FLOWOFFLOAD benchmark недоступен" >&2; return 1; }
-    is_running >/dev/null 2>&1 || { echo "сначала запустите сервис z2kOW" >&2; return 1; }
+    is_running >/dev/null 2>&1 || { echo "сначала запустите сервис z2ow" >&2; return 1; }
     _mode=$(z2k_ow_offload_benchmark_mode_from_config)
     case "$_mode" in none|software|hardware) ;; *) echo "текущий режим нельзя безопасно сохранить" >&2; return 1 ;; esac
     mkdir -p "$(z2k_ow_offload_benchmark_root)" "$(z2k_ow_offload_benchmark_runtime)" || return 1

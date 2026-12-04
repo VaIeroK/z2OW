@@ -1,5 +1,5 @@
 #!/bin/sh
-# c.youtube.com направляется через отдельный пул Googlevideo.
+# c.youtube.com направляется через обычный TCP-пул YouTube.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/z2k-cyoutube.XXXXXX")
@@ -16,13 +16,13 @@ GV="$EXTRA/TCP/YT_GV/List.txt"
 RKN="$EXTRA/TCP/RKN/List.txt"
 UDP="$EXTRA/UDP/YT/List.txt"
 printf 'youtube.com\nrr1.sn-test.c.youtube.com\nc.youtube.com\n' > "$YT"
-printf 'googlevideo.com\ncustom.example\n' > "$GV"
+printf 'googlevideo.com\nc.youtube.com\ncustom.example\n' > "$GV"
 printf 'youtube.com\ngooglevideo.com\nc.youtube.com\nrr2.sn-test.c.youtube.com\nother1.example\nother2.example\nother3.example\nother4.example\nother5.example\n' > "$RKN"
 printf 'youtube.com\n' > "$UDP"
 subtract_googlevideo_from_yt >/dev/null
-grep -qiFx 'c.youtube.com' "$GV"
+! grep -qiFx 'c.youtube.com' "$GV"
 grep -qxF 'custom.example' "$GV"
-printf 'youtube.com\n' > "$TMP/yt.expected"
+printf 'youtube.com\nrr1.sn-test.c.youtube.com\nc.youtube.com\n' > "$TMP/yt.expected"
 cmp "$TMP/yt.expected" "$YT"
 cmp "$UDP" "$EXTRA/UDP/YT/List.txt"
 subtract_yt_from_rkn >/dev/null
@@ -31,4 +31,4 @@ cmp "$TMP/rkn.expected" "$RKN"
 cp "$GV" "$TMP/gv.first"
 subtract_googlevideo_from_yt >/dev/null
 cmp "$TMP/gv.first" "$GV"
-printf '[PASS] c.youtube.com: добавлен в GV, удалён из YT/RKN; локальные записи и UDP сохранены\n'
+printf '[PASS] c.youtube.com: удалён из GV/RKN, остаётся в YT; локальные записи и UDP сохранены\n'

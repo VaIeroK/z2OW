@@ -70,7 +70,7 @@ _diag=$(Z2K_PLATFORM=openwrt Z2K_ROOT="$T/root" Z2K_ETC="$T/etc/z2k" \
     ZAPRET2_DIR="$T/root" sh "$DIAG" --short 2>/dev/null)
 printf '%s\n' "$_diag" > "$T/diag-short.txt"
 assert_contains "short OpenWrt diagnostics reads the one installed-release state" \
-    "$T/diag-short.txt" 'z2kOW=p-86.11 '
+    "$T/diag-short.txt" 'z2ow=p-86.11 '
 assert_contains "short OpenWrt diagnostics reads the native OpenWrt architecture" \
     "$T/diag-short.txt" 'arch=aarch64_cortex-a53'
 _diag_json=$(Z2K_PLATFORM=openwrt Z2K_ROOT="$T/root" Z2K_ETC="$T/etc/z2k" \

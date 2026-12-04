@@ -218,7 +218,7 @@ class PayloadBundleTests(unittest.TestCase):
     def test_rejects_legacy_component_apk_and_feed_paths(self) -> None:
         for path in (
             "tmp/z2k-adapter-1.apk",
-            "etc/apk/repositories.d/z2kow.list",
+            "etc/apk/repositories.d/z2ow.list",
             "etc/apk/keys/z2k-feed.pem",
             "etc/opkg/customfeeds.conf",
         ):

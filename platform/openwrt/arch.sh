@@ -49,10 +49,12 @@ z2k_ow_goarch() {
     # OpenWrt target — "<arch>_<subtarget>": арка слева, остальное не важно.
     _s="$(printf '%s' "$_in" | tr 'A-Z' 'a-z')"
     case "$_s" in
-        *aarch64*|*arm64*|*cortex-a53*|*cortex-a72*|*cortex-a76*)
+        *aarch64*|*arm64*)
             echo "arm64" ;;
-        *armv5*|*armv6*|*armv7*|*arm_xscale*|*arm_arm926ej-s*|*cortex-a*)
+        arm*|*armv5*|*armv6*|*armv7*)
             echo "arm" ;;
+        *cortex-a53*|*cortex-a72*|*cortex-a76*) echo "arm64" ;;
+        *cortex-a*) echo "arm" ;;
         *x86_64*|*amd64*)
             echo "amd64" ;;
         *i386*|*i686*|*x86*|*pentium*)

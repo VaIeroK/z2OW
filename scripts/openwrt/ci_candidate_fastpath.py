@@ -33,7 +33,7 @@ from controlled_release import (
 
 API_ROOT = "https://api.github.com"
 WORKFLOW_PATH = ".github/workflows/ci.yml"
-ARTIFACT_PREFIX = "z2kow-openwrt-unsigned-"
+ARTIFACT_PREFIX = "z2ow-openwrt-unsigned-"
 ACCEPTANCE_FILES = ("candidate-acceptance.json", "upgrade-acceptance.json")
 MAX_ARTIFACT_SIZE = 512 * 1024 * 1024
 COMMIT_RE = re.compile(r"[0-9a-f]{40}\Z")
@@ -461,7 +461,7 @@ def _api_json(url: str, token: str) -> tuple[dict[str, object], str]:
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "z2kow-ci-candidate-verifier",
+            "User-Agent": "z2ow-ci-candidate-verifier",
         },
     )
     try:
@@ -510,7 +510,7 @@ def _download_verified_zip(artifact: dict[str, object], token: str, destination:
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "z2kow-ci-candidate-verifier",
+            "User-Agent": "z2ow-ci-candidate-verifier",
         },
     )
     opener = urllib.request.build_opener(_NoRedirect())
@@ -537,7 +537,7 @@ def _download_verified_zip(artifact: dict[str, object], token: str, destination:
         raise FastPathVerificationError("ссылка на архив CI artifact небезопасна")
     try:
         with urllib.request.urlopen(
-            urllib.request.Request(download_url, headers={"User-Agent": "z2kow-ci-candidate-verifier"}), timeout=120
+            urllib.request.Request(download_url, headers={"User-Agent": "z2ow-ci-candidate-verifier"}), timeout=120
         ) as response:
             save_and_verify(response)
     except OSError as error:
@@ -605,7 +605,7 @@ def fetch_and_prepare(args: argparse.Namespace) -> tuple[int, float]:
     baseline = _read_json(args.baseline, "production baseline")
     _verify_baseline_signature(args.baseline, args.baseline_signature, args.release_keys_dir)
 
-    with tempfile.TemporaryDirectory(prefix="z2kow-ci-candidate-") as temp_name:
+    with tempfile.TemporaryDirectory(prefix="z2ow-ci-candidate-") as temp_name:
         temp = Path(temp_name)
         archive_path = temp / "candidate.zip"
         extracted = temp / "candidate"

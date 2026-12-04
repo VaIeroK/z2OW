@@ -702,7 +702,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"новых применимых upstream-выпусков нет; учёт до seq {result['accounted_seq']}")
     except (OSError, ValueError) as error:
-        print(f"выпуск z2kOW: {error}", file=sys.stderr)
+        print(f"выпуск z2ow: {error}", file=sys.stderr)
         return 1
     return 0
 

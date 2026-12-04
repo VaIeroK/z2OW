@@ -33,6 +33,9 @@ z2k_ow_fw_reload_ifsets
 # final NFQUEUE contract here; concurrent iface/firewall events are coalesced
 # by the same synchronous recovery owner used by service reload and periodic fw-check.
 z2k_ow_fw_event iface || true
+if [ -r "$Z2K_ROOT/platform/openwrt/gvsub.sh" ]; then
+    . "$Z2K_ROOT/platform/openwrt/gvsub.sh" && z2k_ow_gvsub rules || true
+fi
 # TG rules reconverge (Stage 3): sets переживают flap, правила доставляем
 # идемпотентно; демон НЕ трогаем (PID stable). tg.sh может отсутствовать
 # на старом payload — тогда молча скипаем (правил всё равно нет).

@@ -44,7 +44,7 @@ def target_rows() -> dict[str, tuple[str, str, str, str, str, str]]:
 
 def write_group(root: Path, group: str, *, source_sha: str = SOURCE_SHA, corrupt: bool = False) -> None:
     rows = target_rows()
-    artifact = root / f"z2kow-tg-rust-{SOURCE_SHA}-{group}"
+    artifact = root / f"z2ow-tg-rust-{SOURCE_SHA}-{group}"
     artifact.mkdir(parents=True)
     license_data = (ROOT / "platform/openwrt/tg-proxy/LICENSE").read_bytes()
     (artifact / "LICENSE").write_bytes(license_data)
@@ -120,7 +120,7 @@ class TGArtifactMergeTests(unittest.TestCase):
             groups = root / "groups"
             groups.mkdir()
             self.create_groups(groups)
-            artifact = groups / f"z2kow-tg-rust-{SOURCE_SHA}-arm"
+            artifact = groups / f"z2ow-tg-rust-{SOURCE_SHA}-arm"
             provenance = artifact / "PROVENANCE"
             provenance.write_text(provenance.read_text().replace(SOURCE_SHA, "b" * 40), encoding="utf-8")
 
@@ -143,7 +143,7 @@ class TGArtifactMergeTests(unittest.TestCase):
             groups = root / "groups"
             groups.mkdir()
             self.create_groups(groups)
-            provenance = groups / f"z2kow-tg-rust-{SOURCE_SHA}-mips" / "PROVENANCE"
+            provenance = groups / f"z2ow-tg-rust-{SOURCE_SHA}-mips" / "PROVENANCE"
             provenance.write_text(
                 provenance.read_text(encoding="utf-8").replace(f"ci_run_id={RUN_ID}", "ci_run_id=987654321"),
                 encoding="utf-8",

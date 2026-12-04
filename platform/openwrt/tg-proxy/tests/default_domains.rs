@@ -1,4 +1,4 @@
-use z2kow_tg_transparent::default_domains::deobfuscate;
+use z2ow_tg_transparent::default_domains::deobfuscate;
 
 #[test]
 fn deobfuscate_restores_the_real_suffix_and_shift() {

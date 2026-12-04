@@ -1,5 +1,5 @@
 use clap::Parser;
-use z2kow_tg_transparent::config::Config;
+use z2ow_tg_transparent::config::Config;
 
 #[test]
 fn generic_proxy_arguments_are_rejected_by_the_transparent_configuration() {

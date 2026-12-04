@@ -75,7 +75,7 @@ if [ "${1:-}" = --inside ]; then
     _zapret2_created=1
     nft add set inet zapret2 foreign '{ type ipv4_addr; }'
     if Z2K_OW_NFT_BIN=nft _z2k_ow_uninstall_zapret2_table; then
-        echo "неизвестный набор принят за принадлежащий z2kOW" >&2
+        echo "неизвестный набор принят за принадлежащий z2ow" >&2
         exit 1
     fi
     nft list set inet zapret2 foreign >/dev/null
@@ -86,7 +86,7 @@ if [ "${1:-}" = --inside ]; then
     _zapret2_created=1
     nft add chain inet zapret2 foreign
     if Z2K_OW_NFT_BIN=nft _z2k_ow_uninstall_zapret2_table; then
-        echo "чужая цепочка принята за принадлежащую z2kOW" >&2
+        echo "чужая цепочка принята за принадлежащую z2ow" >&2
         exit 1
     fi
     nft list chain inet zapret2 foreign >/dev/null

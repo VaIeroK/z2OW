@@ -6,7 +6,7 @@
 # (маркдаун-список) и lib/menu.sh (ASCII-коробка фиксированной ширины, имена через запятую).
 # webpanel/www/js/pages/credits.js contains upstream credits shown only in a
 # separate disclosure. Local contributors are tracked independently by openwrt-credits.js.
-# An upstream-only name must not be copied into z2kOW's own README or CLI menu.
+# An upstream-only name must not be copied into z2ow's own README or CLI menu.
 #
 # ГЛАВНЫЙ ТЕСТИРОВЩИК — НЕ СПОНСОР. В панели у него отдельная карточка с другим
 # бейджем (tester-card / «Главный тестировщик»), и в списках спонсоров его нет
@@ -79,7 +79,11 @@ for cls, name in re.findall(
     if cls == "sponsor":
         panel.append(html.unescape(name).strip())
 
-upstream_only = {"GregMSK", "Кожевников", "bootnet", "ewgen911", "cmfifty"}
+upstream_only = {
+    "GregMSK", "Кожевников", "bootnet", "ewgen911", "cmfifty",
+    "zelenewruan", "Den", "WanTBeeR", "Kurdt_Kobain", "Сергей",
+    "За нашу Советскую Родину", "здесь был Серж",
+}
 panel_local = [name for name in panel if name not in upstream_only]
 print("СЧЁТЫ", len(readme), len(menu), len(panel_local), int(readme_section))
 print("UPSTREAM_ONLY_COUNT", len(upstream_only))

@@ -128,7 +128,7 @@ if [ "$_test" = --test ]; then
     (
         cd "$CRATE"
         CARGO_TARGET_DIR="$_target_dir" cargo "+$_stable" fmt --all -- --check
-        CARGO_TARGET_DIR="$_target_dir" cargo "+$_stable" test --locked --package z2kow-tg-transparent
+        CARGO_TARGET_DIR="$_target_dir" cargo "+$_stable" test --locked --package z2ow-tg-transparent
         CARGO_TARGET_DIR="$_target_dir" cargo "+$_stable" clippy --locked --all-targets -- -D warnings
     )
 fi
@@ -244,7 +244,7 @@ while read -r _pattern _family _variant _target _abi _linker _zig_target _cpu _s
             CARGO_PROFILE_RELEASE_LTO=true \
             CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
             "CARGO_PROFILE_RELEASE_PANIC=$_panic_mode" \
-            cargo "+$_toolchain" build --locked --release --package z2kow-tg-transparent \
+            cargo "+$_toolchain" build --locked --release --package z2ow-tg-transparent \
                 --bin tg-ws-proxy --target "$_target" $_build_std_args
     )
     cp "$_target_dir/$_target/release/tg-ws-proxy" "$_tmp/output/linux-$_variant/tg-ws-proxy"

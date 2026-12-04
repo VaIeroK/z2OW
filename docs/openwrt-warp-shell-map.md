@@ -25,7 +25,7 @@
 ## Данные и архитектуры
 
 - Пользовательская конфигурация: /etc/z2k/config. Постоянное состояние WARP: /etc/z2k/state/warp. Пользовательские списки: /etc/z2k/user-lists/warp. Временные lock и recovery markers находятся в /tmp.
-- WARP полностью опционален. Отсутствие Rust ELF не включает Shell fallback; остальные подсистемы z2kOW не вызывают WARP-контроллер.
+- WARP полностью опционален. Отсутствие Rust ELF не включает Shell fallback; остальные подсистемы z2ow не вызывают WARP-контроллер.
 - Проверенные Rust ABI из текущей таблицы: ARM, AArch64, MIPS, MIPSel, riscv64, x86 и x86_64. Для каждого в этой рабочей сессии выполнены production-profile сборка и запуск version через соответствующий QEMU-user.
 - mips64le и ppc64 присутствуют в Go build matrix, но не имеют production-ready Rust target в этой поставке. По решению пользователя fallback удалён; WARP на этих целях недоступен до отдельной поддержки и acceptance.
 

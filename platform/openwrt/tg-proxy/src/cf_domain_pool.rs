@@ -248,7 +248,7 @@ mod tests {
 
     fn cache_path() -> PathBuf {
         std::env::temp_dir().join(format!(
-            "z2kow-cf-domain-pool-{}-{}.json",
+            "z2ow-cf-domain-pool-{}-{}.json",
             std::process::id(),
             NEXT_TEST_PATH.fetch_add(1, Ordering::Relaxed)
         ))

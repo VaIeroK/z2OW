@@ -80,9 +80,11 @@ read_flag() {
     local key="$1" file="$2" def="${3:-0}"
     [ -f "$file" ] || { printf '%s' "$def"; return 0; }
     local line="" raw="" val=""
+    # При дубликатах ключа в config побеждает последняя строка — так же, как
+    # при исполнении `. "$ZAPRET_CONFIG"` в init-скрипте и safe_read в диагностике.
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
-            "${key}="*) raw="$line"; break ;;
+            "${key}="*) raw="$line" ;;
         esac
     done < "$file"
     if [ -z "$raw" ]; then
@@ -1585,14 +1587,6 @@ toggle_quic_off() {
     restart_service_if_running
 }
 
-toggle_gv_subst() {
-    local want="$1"
-    case "$want" in 0|1) ;; *) return 1 ;; esac
-    set_flag "Z2K_GV_SUBST" "$want" "$CONFIG_FILE" || return 1
-    regenerate_config || return 1
-    restart_service_if_running
-}
-
 toggle_gv_preflight() {
     local want="$1"
     case "$want" in 0|1) ;; *) return 1 ;; esac
@@ -2388,26 +2382,122 @@ dns_check_own_read() {
 
 dns_check_own_save() {
     local tmp="${DNS_CHECK_OWN}.new.$$" kept=0 dropped=0 line
-    mkdir -p "$(dirname "$DNS_CHECK_OWN")" 2>/dev/null || return 1
+    local _ok _pre _kind _rest _hp _path _h _p _has_p _r4 _o _ng _cc _r6 _g _rd _lbl
+    mkdir -p "$(dirname "$DNS_CHECK_OWN")" 2>/dev/null
     : > "$tmp" || return 1
-    # read возвращает ненулевой код для последней строки без перевода строки;
-    # обработать её всё равно надо.
+    # `|| [ -n "$line" ]` — БЕЗ НЕГО ТЕРЯЕТСЯ ПОСЛЕДНЯЯ СТРОКА.
+    #
+    # Тело POST приходит через $(read_body), а подстановка срезает хвостовой
+    # перевод строки. `read` на незавершённой строке возвращает ненулевой код,
+    # и цикл заканчивается ДО обработки — то есть до тела не доходит ровно то,
+    # что человек набрал последним. Вписал один сервер, не нажав Enter, —
+    # сохранилось ноль записей, а форма честно сказала «Сохранено», потому что
+    # провала не было. Ровно эта жалоба и пришла из поля.
     while IFS= read -r line || [ -n "$line" ]; do
         line=$(printf '%s' "$line" | tr -d ' \t\r')
         case "$line" in ''|'#'*) continue ;; esac
+        _ok=0; _pre=1; _kind=""; _h=""; _p=""; _has_p=0
         case "$line" in
-            https://*) printf '%s\n' "$line" >> "$tmp"; kept=$((kept + 1)) ;;
-            *[!0-9.]*) dropped=$((dropped + 1)) ;;
-            *.*.*.*) printf '%s\n' "$line" >> "$tmp"; kept=$((kept + 1)) ;;
-            *) dropped=$((dropped + 1)) ;;
+            https://*)
+                case "$line" in
+                    *[!][A-Za-z0-9._~:/?+=%-]*) _pre=0 ;;
+                    *)
+                        _rest="${line#https://}"
+                        _hp="${_rest%%/*}"
+                        case "$_rest" in
+                            */*) _path="/${_rest#*/}" ;;
+                            *)   _path="" ;;
+                        esac
+                        case "$_path" in *\[*|*\]*) _pre=0 ;; esac
+                        case "$_hp" in
+                            \[*\]:*) _p="${_hp##*\]:}"; _h="${_hp%\]:*}"; _h="${_h#\[}"; _has_p=1; _kind=v6only ;;
+                            \[*\])   _h="${_hp#\[}"; _h="${_h%\]}"; _kind=v6only ;;
+                            *\[*|*\]*|*:*:*) _pre=0 ;;
+                            *:*)     _p="${_hp#*:}"; _h="${_hp%%:*}"; _has_p=1; _kind=host ;;
+                            *)       _h="$_hp"; _kind=host ;;
+                        esac
+                        if [ "$_pre" = 1 ] && [ "$_has_p" = 1 ]; then
+                            case "$_p" in
+                                ''|*[!0-9]*|0*) _pre=0 ;;
+                                *) [ "${#_p}" -le 5 ] && [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || _pre=0 ;;
+                            esac
+                        fi ;;
+                esac ;;
+            # DoT: z2k-dns-check.sh разбирает `dot:ИМЯ` и стучится на ИМЯ:853.
+            # Раньше строка падала в ветку ниже как «не адрес», и каждое
+            # «Сохранить» стирало то, что человек дописал в файл руками.
+            # Пускаем доменное имя, IPv4 или IPv6.
+            dot:*)
+                _h="${line#dot:}"; _kind=any ;;
+            *)
+                _h="$line"; _kind=ip ;;
         esac
+        if [ "$_pre" = 1 ] && [ -n "$_h" ]; then
+            case "$_h" in
+                *:*)
+                    if [ "$_kind" != host ]; then
+                        case "$_h" in
+                            *[!0-9A-Fa-f:]*|*:*:*:*:*:*:*:*:*:*:*|*:::*|*::*::*|:[!:]*|*[!:]:) _ok=0 ;;
+                            *)
+                                _ok=1; _ng=0; _cc=0
+                                case "$_h" in *::*) _cc=1 ;; esac
+                                _r6="$_h:"
+                                while [ -n "$_r6" ]; do
+                                    _g="${_r6%%:*}"; _r6="${_r6#*:}"
+                                    if [ -n "$_g" ]; then
+                                        _ng=$((_ng + 1))
+                                        [ "${#_g}" -le 4 ] || { _ok=0; break; }
+                                    fi
+                                done
+                                if [ "$_cc" = 1 ]; then
+                                    [ "$_ng" -ge 1 ] && [ "$_ng" -le 7 ] || _ok=0
+                                else
+                                    [ "$_ng" -eq 8 ] || _ok=0
+                                fi ;;
+                        esac
+                    fi ;;
+                *[!0-9.]*)
+                    if [ "$_kind" = host ] || [ "$_kind" = any ]; then
+                        case "$_h" in
+                            *[!A-Za-z0-9.-]*|-*|*-|.*|*.|*..*|*-.*|*.-*) _ok=0 ;;
+                            *.*)
+                                case "${_h##*.}" in
+                                    *[!0-9]*)
+                                        if [ "${#_h}" -le 253 ]; then
+                                            _ok=1; _rd="$_h."
+                                            while [ -n "$_rd" ]; do
+                                                _lbl="${_rd%%.*}"; _rd="${_rd#*.}"
+                                                if [ -z "$_lbl" ] || [ "${#_lbl}" -gt 63 ]; then
+                                                    _ok=0; break
+                                                fi
+                                            done
+                                        fi ;;
+                                esac ;;
+                        esac
+                    fi ;;
+                *.*.*.*.*|.*|*.|*..*)
+                    _ok=0 ;;
+                *.*.*.*)
+                    if [ "$_kind" != v6only ]; then
+                        _ok=1; _r4="$_h."
+                        while [ -n "$_r4" ]; do
+                            _o="${_r4%%.*}"; _r4="${_r4#*.}"
+                            case "$_o" in ''|0?*) _ok=0; break ;; esac
+                            if [ "${#_o}" -gt 3 ] || [ "$_o" -gt 255 ]; then
+                                _ok=0; break
+                            fi
+                        done
+                    fi ;;
+            esac
+        fi
+        if [ "$_ok" = 1 ]; then
+            printf '%s\n' "$line" >> "$tmp"
+            kept=$((kept + 1))
+        else
+            dropped=$((dropped + 1))
+        fi
     done
-    if mv -f "$tmp" "$DNS_CHECK_OWN"; then
-        chmod 0644 "$DNS_CHECK_OWN" 2>/dev/null || true
-    else
-        rm -f "$tmp"
-        return 1
-    fi
+    mv -f "$tmp" "$DNS_CHECK_OWN" && chmod 644 "$DNS_CHECK_OWN"
     printf 'entries=%s dropped=%s\n' "$kept" "$dropped"
     return 0
 }
@@ -3345,7 +3435,7 @@ state_read() {
     [ -f "$STATE_FILE" ] && pf="$STATE_FILE"
     [ -f "$STATE_FILE_FALLBACK" ] && ff="$STATE_FILE_FALLBACK"
     [ -z "$pf" ] && [ -z "$ff" ] && return 0
-    awk -F'\t' '!/^#/ && NF>=3 {
+    awk -F'\t' '!/^#/ && NF>=3 && $1 != "udp_misc" && $1 !~ /^circular_[0-9]+_[0-9]+$/ {
         k=$1 FS $2; t=($4=="")?0:$4+0
         if (!(k in seen) || t>=ts[k]) { ts[k]=t; seen[k]=1; row[k]=$0 }
     } END { for (k in row) print row[k] }' $pf $ff 2>/dev/null
@@ -3676,7 +3766,8 @@ pools_read() {
                 }
             }
         }
-        for (k in cnt) print k "\t" cnt[k]
+        for (k in cnt)
+            if (k != "udp_misc" && k !~ /^circular_[0-9]+_[0-9]+$/) print k "\t" cnt[k]
     }'
 }
 
@@ -3814,7 +3905,7 @@ update_refresh_manifest() {
                 return 1
             fi
         fi
-        url="${Z2K_AU_MANIFEST_URL:-${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/t0fox/z2kOW/main}/UPDATES.json}"
+        url="${Z2K_AU_MANIFEST_URL:-${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/t0fox/z2ow/main}/UPDATES.json}"
         tmp="${AU_MANIFEST_CACHE}.new.$$"
         sig="${tmp}.sig"
         authority_tmp="${authority_file}.new.$$"

@@ -47,7 +47,7 @@ result=$(env -i PATH="$TMP/bin:$Z2K_TEST_PATH" HOME="$TMP" \
     ETAG_DIR="$TMP/etag" TMP_DIR="$TMP/tmp" \
     "$Z2K_TEST_SH" -c '
         . "$FUNCTIONS"
-        RELEASE_BASE=https://github.com/t0fox/z2kOW/releases/latest/download
+        RELEASE_BASE=https://github.com/t0fox/z2ow/releases/latest/download
         Z2K_PLATFORM=openwrt
         Z2K_FETCH_DIRECT_FIRST=1
         Z2K_FETCH_VPS_OUT=1
@@ -74,7 +74,7 @@ show_rc=0
 env -i PATH="$TMP/bin:$Z2K_TEST_PATH" HOME="$TMP" \
     CURL_LOG="$TMP/show-curl.log" Z2K_PLATFORM=openwrt Z2K_FETCH_VPS_OUT=1 \
     ZAPRET2_DIR="$TMP/show-zapret" \
-    RELEASE_BASE=https://github.com/t0fox/z2kOW/releases/latest/download \
+    RELEASE_BASE=https://github.com/t0fox/z2ow/releases/latest/download \
     sh "$ROOT/files/z2k-geosite.sh" show openwrt-release-operations.md \
     > "$TMP/show.out" 2> "$TMP/show.err" || show_rc=$?
 if [ "$show_rc" = 0 ] \
@@ -114,7 +114,7 @@ keenetic_result=$(env -i PATH="$TMP/keenetic-bin:$Z2K_TEST_PATH" HOME="$TMP" \
     ETAG_DIR="$TMP/keenetic-etag" TMP_DIR="$TMP/keenetic-tmp" \
     "$Z2K_TEST_SH" -c '
         . "$FUNCTIONS"
-        RELEASE_BASE=https://github.com/t0fox/z2kOW/releases/latest/download
+        RELEASE_BASE=https://github.com/t0fox/z2ow/releases/latest/download
         Z2K_PLATFORM=keenetic
         Z2K_FETCH_DIRECT_FIRST=1
         _z2k_vps_gh_resolve() { printf " --resolve github.com:443:203.0.113.9"; }
@@ -136,7 +136,7 @@ keenetic_show_rc=0
 env -i PATH="$TMP/keenetic-bin:$Z2K_TEST_PATH" HOME="$TMP" \
     CURL_LOG="$TMP/keenetic-show-curl.log" Z2K_PLATFORM=keenetic \
     ZAPRET2_DIR="$TMP/keenetic-show-zapret" \
-    RELEASE_BASE=https://github.com/t0fox/z2kOW/releases/latest/download \
+    RELEASE_BASE=https://github.com/t0fox/z2ow/releases/latest/download \
     sh "$ROOT/files/z2k-geosite.sh" show openwrt-release-operations.md \
     > "$TMP/keenetic-show.out" 2> "$TMP/keenetic-show.err" || keenetic_show_rc=$?
 if [ "$keenetic_show_rc" -ne 0 ] \

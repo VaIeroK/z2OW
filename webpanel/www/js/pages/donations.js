@@ -30,12 +30,12 @@ function loadCloudTipsWidget() {
 
 export function renderDonations() {
   $app.innerHTML = `
-    <h1 class="page-title">Поддержать z2kOW</h1>
+    <h1 class="page-title">Поддержать z2ow</h1>
     <section class="card donation-card">
       <div class="donation-heading">
         <h2>Донаты</h2>
         <p class="desc">
-          Если z2kOW оказался полезен, проект можно поддержать через CloudTips.
+          Если z2ow оказался полезен, проект можно поддержать через CloudTips.
           Поддержка добровольная и не открывает платные функции или отдельный доступ.
         </p>
       </div>
@@ -43,9 +43,9 @@ export function renderDonations() {
       <div class="donation-layout">
         <div class="donation-direct">
           <a class="donation-qr-link" href="${DONATION_URL}" target="_blank" rel="noopener noreferrer"
-             aria-label="Открыть страницу поддержки z2kOW в CloudTips">
+             aria-label="Открыть страницу поддержки z2ow в CloudTips">
             <img class="donation-qr" src="/assets/openwrt/cloudtips-donation.svg"
-                 width="280" height="280" alt="QR-код CloudTips для поддержки z2kOW">
+                 width="280" height="280" alt="QR-код CloudTips для поддержки z2ow">
           </a>
           <a class="btn btn-primary donation-open" href="${DONATION_URL}" target="_blank"
              rel="noopener noreferrer">Открыть CloudTips</a>
@@ -56,7 +56,7 @@ export function renderDonations() {
           <div class="donation-widget-toolbar">
             <div class="donation-widget-caption">
               <strong>CloudTips</strong>
-              <span>Форма поддержки z2kOW</span>
+              <span>Форма поддержки z2ow</span>
             </div>
             <button class="btn btn-primary donation-modal-open" type="button">
               Открыть виджет
@@ -65,7 +65,7 @@ export function renderDonations() {
           <p class="donation-widget-status" role="status" aria-live="polite"></p>
           <iframe
             src="${WIDGET_URL}"
-            title="Форма пожертвования CloudTips для z2kOW"
+            title="Форма пожертвования CloudTips для z2ow"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             allow="payment"
             loading="lazy"

@@ -166,8 +166,8 @@ window.addEventListener("resize", () => requestAnimationFrame(() => {
 // Route titles have one owner; the tab starts with the active brand so it stays
 // visible when the browser shortens the title.
 export function refreshRouteTitle() {
-  const pageTitle = ROUTE_TITLES[_activeRoute] || "z2kOW";
-  const brandName = window.__z2kBrandName || "z2kOW";
+  const pageTitle = ROUTE_TITLES[_activeRoute] || "z2ow";
+  const brandName = window.__z2kBrandName || "z2ow";
   document.title = brandName + " · " + pageTitle;
 }
 
@@ -180,7 +180,7 @@ export function setRouteBrandName(name) {
   if (value && value.length <= 64 && !hasControlCharacter) {
     window.__z2kBrandName = value;
   } else {
-    window.__z2kBrandName = "z2kOW";
+    window.__z2kBrandName = "z2ow";
   }
   refreshRouteTitle();
 }

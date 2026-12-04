@@ -149,7 +149,7 @@ def verify(directory: Path, *, source_sha: str, run_id: str | None = None, group
 def merge(artifact_root: Path, output: Path, *, source_sha: str, run_id: str) -> None:
     if artifact_root.is_symlink() or not artifact_root.is_dir() or output.exists() or output.is_symlink():
         raise ValueError("каталоги Actions артефактов/результата отсутствуют, повторяются или являются ссылками")
-    groups = {name: artifact_root / f"z2kow-warp-controller-{source_sha}-{name}" for name in GROUPS}
+    groups = {name: artifact_root / f"z2ow-warp-controller-{source_sha}-{name}" for name in GROUPS}
     if {entry.name for entry in artifact_root.iterdir()} != {path.name for path in groups.values()}:
         raise ValueError("набор Actions WARP артефактов неполон или содержит лишние группы")
     shared = None
