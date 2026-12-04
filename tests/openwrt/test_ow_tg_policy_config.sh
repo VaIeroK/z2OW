@@ -19,6 +19,7 @@ TG_DC_MAP_ENDPOINTS_PATH="/etc/z2k/telegram-dc-endpoints.tsv"
 TG_CONNECTION_MODE="manual"
 TG_CONNECTION_LIMIT="64"
 TG_CF_WORKER_DOMAINS="worker-one.example.com worker-two.example.net"
+TG_CF_TRANSPORT="tls"
 EOF
 
 export Z2K_ROOT="$T/root" Z2K_ETC="$T/etc/z2k" Z2K_CONFIG="$T/etc/z2k/config"
@@ -29,6 +30,8 @@ export Z2K_ADAPTER_DIR="$REPO/platform/openwrt" Z2K_OW_ARCH=x86_64
 . "$REPO/platform/openwrt/generate.sh" || exit 1
 z2k_ow_tg_policy_migrate || exit 1
 . "$REPO/platform/openwrt/tg.sh" || exit 1
+
+_transport_arg() { printf '%s\n' "$@" | sed -n '/^--cf-transport=/p'; }
 
 assert_eq "пробелы внутри TG_TCP_PORTS сохраняются" "443 5222 58321" "$Z2K_TG_TCP_PORTS"
 assert_eq "каждый настроенный порт читается отдельно" "443 5222 58321" \
@@ -86,6 +89,8 @@ assert_eq "ручной максимум переживает create_official_co
 assert_eq "домены Worker переживают create_official_config" \
     "worker-one.example.com worker-two.example.net" \
     "$(z2k_ow_tg_cfg TG_CF_WORKER_DOMAINS '')"
+assert_eq "режим только TLS переживает регенерацию и передаётся прокси" \
+    "--cf-transport=tls" "$(z2k_ow_tg_with_argv _transport_arg)"
 
 # Управление Worker проверяет DNS-имя, пишет OpenWrt-owned конфиг атомарно и
 # сохраняет остальные Telegram-настройки при добавлении и удалении.
@@ -156,5 +161,10 @@ assert_contains "новая установка сохраняет режим Aut
     'TG_CONNECTION_MODE=auto'
 assert_contains "новая установка сохраняет безопасный Auto-предел" "$Z2K_TG_POLICY_CONFIG" \
     'TG_CONNECTION_LIMIT=32'
+assert_eq "по умолчанию прокси и диагностика получают автоматический выбор транспорта" \
+    "--cf-transport=auto" "$(z2k_ow_tg_with_argv _transport_arg)"
+printf 'TG_CF_TRANSPORT=unknown\n' >> "$Z2K_TG_POLICY_CONFIG"
+assert_eq "некорректный транспорт сохраняет обязательный TLS и не мешает старту" \
+    "--cf-transport=tls" "$(z2k_ow_tg_with_argv _transport_arg)"
 
 _t_done

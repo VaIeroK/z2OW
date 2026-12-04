@@ -430,10 +430,15 @@ z2k_ow_tg_wanted() {
 # Аргументы передаются без печати.
 # Использование: z2k_ow_tg_with_argv _cb (одно слово — см. ниже).
 z2k_ow_tg_with_argv() {
-    local _cb="$1" _worker_domains _callback_arg="${2:-}"
+    local _cb="$1" _worker_domains _cf_transport _callback_arg="${2:-}"
     local _dc_map_path="${Z2K_TG_DC_MAP_PATH_DEFAULT:-${Z2K_TG_DC_MAP_PATH:-/tmp/z2k/telegram-dc-map.json}}"
     local _dc_map_refresh="${Z2K_TG_DC_MAP_REFRESH_SECS_DEFAULT:-21600}"
     local _dc_endpoints_path="${Z2K_TG_DC_MAP_ENDPOINTS_PATH_DEFAULT:-${Z2K_TG_DC_MAP_ENDPOINTS_PATH:-/tmp/z2k/telegram-dc-endpoints.tsv}}"
+    _cf_transport=$(z2k_ow_tg_cfg TG_CF_TRANSPORT "${TG_CF_TRANSPORT:-auto}")
+    case "$_cf_transport" in
+        auto|plain|tls) ;;
+        *) _cf_transport=tls ;;
+    esac
     shift
     set -- "$Z2K_TG_RUST_BIN" "--port=$Z2K_TG_PORT" --host=:: \
         "--max-connections=$Z2K_TG_MAX_CONNECTIONS" \
@@ -442,6 +447,7 @@ z2k_ow_tg_with_argv() {
         "--dc-map-path=$(z2k_ow_tg_cfg TG_DC_MAP_PATH "$_dc_map_path")" \
         "--dc-map-refresh-secs=$(z2k_ow_tg_cfg TG_DC_MAP_REFRESH_SECS "$_dc_map_refresh")" \
         "--dc-map-endpoints-path=$(z2k_ow_tg_cfg TG_DC_MAP_ENDPOINTS_PATH "$_dc_endpoints_path")" \
+        "--cf-transport=$_cf_transport" \
         --default-domains
     _worker_domains=$(z2k_ow_tg_cfg TG_CF_WORKER_DOMAINS "")
     _worker_domains=$(printf '%s\n' "$_worker_domains" | tr ',' ' ' | awk '{$1=$1; gsub(/[[:space:]]+/, ","); print}')
