@@ -276,6 +276,8 @@ tar -tzf "$T/openwrt-rootfs.tar.gz" | grep -Fxq './usr/lib/z2k/platform/openwrt/
     && _t_ok || _t_bad "first-result TCP16 scheduler entrypoint remains executable"
 [ -x "$T/stage/usr/lib/z2k/platform/openwrt/update.sh" ] \
     && _t_ok || _t_bad "canonical update.sh remains executable for CLI and cron"
+[ -x "$T/stage/usr/bin/z2ow" ] && [ ! -e "$T/stage/usr/bin/z2kow" ] \
+    && _t_ok || _t_bad "OpenWrt payload устанавливает только команду z2ow"
 cmp -s "$T/release-keys/$_key_id.pub" \
     "$T/stage/usr/lib/z2k/platform/openwrt/release-keys/$_key_id.pub" \
     && _t_ok || _t_bad "current release trust key is included in the complete payload"

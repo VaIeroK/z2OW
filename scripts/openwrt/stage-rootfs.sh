@@ -78,8 +78,6 @@ copy_data "$ROOT/platform/openwrt/files/usr/share/nftables.d/chain-pre/forward/9
 copy_data "$ROOT/platform/openwrt/files/etc/z2k/config.default" usr/lib/z2k/share/config.default
 copy_data "$ROOT/platform/openwrt/tg-rust-targets.tsv" usr/lib/z2k/platform/openwrt/tg-rust-targets.tsv
 copy_data "$ROOT/platform/openwrt/z2ow.sh" usr/bin/z2ow 0755
-# Предыдущий подписанный установщик требует прежнюю точку входа.
-copy_data "$ROOT/platform/openwrt/z2ow.sh" usr/bin/z2kow 0755
 copy_data "$ROOT/scripts/openwrt/install_release.sh" usr/sbin/install_release 0755
 copy_data "$ROOT/files/z2k-warp-list-filter.awk" usr/lib/z2k/z2k-warp-list-filter.awk
 copy_data "$ROOT/files/z2k-diag.sh" usr/lib/z2k/z2k-diag.sh 0755

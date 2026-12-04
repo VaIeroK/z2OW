@@ -3766,7 +3766,7 @@ try {
         download_loaded_ms_delta: 1.1, upload_loaded_ms_delta: -0.05 },
       hardware_vs_software: { download_pct: null, upload_pct: null, cpu_pct: null },
     },
-    system: { router_model: 'Fixture Router', openwrt_version: 'OpenWrt 24.10', z2kow_version: 'p-86.14', wan_interface: 'wan0' },
+    system: { router_model: 'Fixture Router', openwrt_version: 'OpenWrt 24.10', z2ow_version: 'p-86.14', wan_interface: 'wan0' },
     modes: Object.fromEntries(['none', 'software', 'hardware'].map(mode => [mode, {
       available: mode !== 'hardware', download_mbps: mode === 'software' ? 120 : 60,
       upload_mbps: 30, cpu_avg: 25, cpu_peak: 41, idle_ms: 9,

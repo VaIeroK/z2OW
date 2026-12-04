@@ -544,7 +544,7 @@ z2k_ow_offload_benchmark_comparison_json() {
 }
 z2k_ow_offload_benchmark_system_json() {
     local _model="${Z2K_BENCH_ROUTER_MODEL:-}" _release="${Z2K_BENCH_OPENWRT_VERSION:-}" \
-        _version="${Z2K_BENCH_Z2KOW_VERSION:-}" _wan="${Z2K_BENCH_WAN_INTERFACE:-}" _raw _release_file _installed
+        _version="${Z2K_BENCH_Z2OW_VERSION:-}" _wan="${Z2K_BENCH_WAN_INTERFACE:-}" _raw _release_file _installed
     if [ -z "$_model" ]; then
         if command -v ubus >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1; then
             _model=$(ubus call system board 2>/dev/null | jsonfilter -e '@.model' 2>/dev/null)
@@ -567,7 +567,7 @@ z2k_ow_offload_benchmark_system_json() {
         _wan=$(uci -q get network.wan.device 2>/dev/null)
         [ -n "$_wan" ] || _wan=$(uci -q get network.wan.ifname 2>/dev/null)
     fi
-    printf '{"router_model":%s,"openwrt_version":%s,"z2kow_version":%s,"wan_interface":%s}' \
+    printf '{"router_model":%s,"openwrt_version":%s,"z2ow_version":%s,"wan_interface":%s}' \
         "$(z2k_ow_offload_benchmark_json_text "$_model")" \
         "$(z2k_ow_offload_benchmark_json_text "$_release")" \
         "$(z2k_ow_offload_benchmark_json_text "$_version")" \

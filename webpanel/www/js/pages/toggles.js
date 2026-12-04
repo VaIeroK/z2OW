@@ -1188,8 +1188,13 @@ function flowBenchmarkResultMarkup(result) {
     return `<section class="flow-benchmark-mode-detail"><h5>${labels[mode]} · ${escapeHtml(healthStatus)}</h5><div class="flow-benchmark-table-wrap"><table class="flow-benchmark-table flow-benchmark-run-table"><thead><tr>${runHeaders.map(label => `<th>${label}</th>`).join("")}</tr></thead><tbody>${runRows || `<tr><td colspan="${runHeaders.length}">Нет прогонов</td></tr>`}</tbody></table></div><div class="flow-benchmark-run-details-list">${runDetails}</div><div class="flow-benchmark-table-wrap"><table class="flow-benchmark-table flow-benchmark-summary-table"><thead><tr><th>Метрика</th><th>Медиана</th><th>Мин</th><th>Макс</th><th>Разброс</th><th>Выбросы</th></tr></thead><tbody>${statRows}</tbody></table></div></section>`;
   }).join("");
   const system = result.system || {};
-  const systemLabels = { router_model: "Модель роутера", openwrt_version: "OpenWrt", z2kow_version: "z2kOW", wan_interface: "WAN интерфейс" };
-  const systemMarkup = Object.entries(systemLabels).map(([key, label]) => `<div class="flow-fact"><span class="flow-fact-label">${label}</span><span class="flow-fact-value">${escapeHtml(system[key] || "Не определено")}</span></div>`).join("");
+  const systemFacts = [
+    ["Модель роутера", system.router_model],
+    ["OpenWrt", system.openwrt_version],
+    ["z2ow", system.z2ow_version ?? system.z2kow_version],
+    ["WAN интерфейс", system.wan_interface],
+  ];
+  const systemMarkup = systemFacts.map(([label, value]) => `<div class="flow-fact"><span class="flow-fact-label">${label}</span><span class="flow-fact-value">${escapeHtml(value || "Не определено")}</span></div>`).join("");
   const conflictLabels = { sqm: "SQM", pbr: "PBR", warp: "WARP" };
   const conflictMarkup = Object.entries(result.conflicts || {}).map(([key, value]) => `<div class="flow-fact"><span class="flow-fact-label">${escapeHtml(conflictLabels[key] || key)}</span><span class="flow-fact-value">${escapeHtml(value)}</span></div>`).join("");
   const message = result.message ? `<p class="flow-benchmark-note">${escapeHtml(result.message)}</p>` : "";

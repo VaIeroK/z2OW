@@ -444,6 +444,11 @@ z2k_ow_owned_paths() {
         || printf '%s\n' '/etc/init.d/z2k-warp'
 }
 
+z2k_ow_retire_legacy_cli() {
+    [ -x "$(z2k_ow_path /usr/bin/z2ow)" ] || return 0
+    rm -f "$(z2k_ow_path /usr/bin/z2kow)"
+}
+
 z2k_ow_restore_paths() {
     _transaction="$1" _paths="$2" _transaction_id="$3"
     _failed=0 _format_v2=0
@@ -1610,6 +1615,7 @@ _z2k_ow_install_release_locked() {
         && z2k_ow_artifact_receipt_matches "$_manifest" "$_state" "$_bootstrap_artifact_url" \
         && ! z2k_ow_legacy_packages_present; then
         if z2k_ow_installed_payload_ready; then
+            z2k_ow_retire_legacy_cli || return 1
             echo "none $_tag"
             return 0
         fi
@@ -1950,6 +1956,10 @@ _z2k_ow_install_release_locked() {
     }
     z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work" || {
         echo "z2k-openwrt: релиз установлен, но журнал транзакции не удалён" >&2
+        return 1
+    }
+    z2k_ow_retire_legacy_cli || {
+        echo "z2k-openwrt: релиз установлен, но прежнюю команду удалить не удалось" >&2
         return 1
     }
     # One-time old DNS cleanup, after a successfully committed/verified release.

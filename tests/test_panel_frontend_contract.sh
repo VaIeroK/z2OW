@@ -508,12 +508,14 @@ const SCENARIOS = {
       });
       check("legacy result explains missing runtime evidence",
         legacy.includes("Исторический результат") && legacy.includes("runtime evidence отсутствует"), legacy);
+      check("legacy version is displayed under the current brand",
+        legacy.includes(">z2ow<") && legacy.includes(">p-86.16<") && !legacy.includes(">z2kOW<"), legacy);
       check("legacy result does not present an old recommendation as current",
         !legacy.includes("Рекомендуется: Аппаратное") && !legacy.includes("health недоступен"), legacy);
 
       const current = render({
         schema: 2, runtime_evidence_version: 1, timestamp: "2026-10-08T10:00:00Z",
-        system: { z2kow_version: "p-86.17" },
+        system: { z2ow_version: "p-86.17" },
         modes: {
           none: { runs: [{
             download_mbps: 97, upload_mbps: 41, cpu_avg: 12, cpu_peak: 18,

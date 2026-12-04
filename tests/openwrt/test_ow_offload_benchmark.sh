@@ -43,10 +43,10 @@ CONFIG_FILE="$Z2K_CONFIG"
 Z2K_BENCH_SETTLE_SECONDS=0
 Z2K_BENCH_ROUTER_MODEL='Fixture Router'
 Z2K_BENCH_OPENWRT_VERSION='OpenWrt 24.10 fixture'
-Z2K_BENCH_Z2KOW_VERSION='p-86.14'
+Z2K_BENCH_Z2OW_VERSION='p-86.14'
 Z2K_BENCH_WAN_INTERFACE='wan0'
 export Z2K_STATE Z2K_TMP Z2K_JOB_DIR Z2K_CONFIG CONFIG_FILE Z2K_BENCH_SETTLE_SECONDS \
-    Z2K_BENCH_ROUTER_MODEL Z2K_BENCH_OPENWRT_VERSION Z2K_BENCH_Z2KOW_VERSION Z2K_BENCH_WAN_INTERFACE
+    Z2K_BENCH_ROUTER_MODEL Z2K_BENCH_OPENWRT_VERSION Z2K_BENCH_Z2OW_VERSION Z2K_BENCH_WAN_INTERFACE
 mkdir -p "$T/state/flowoffload-benchmark"
 printf '%s\n' '{"status":"completed","timestamp":"legacy","validity":{"complete":true,"unstable":true}}' \
     > "$T/state/flowoffload-benchmark/last-success.json"
@@ -80,12 +80,12 @@ assert_contains "legacy accepted history remains available with a historical lab
 printf '%s\n' 'Fixture File Router' > "$T/model"
 printf "%s\n" "DISTRIB_DESCRIPTION='OpenWrt 24.10 file fixture'" > "$T/openwrt_release"
 printf '%s\n' 'tag=p-86.14-file' > "$T/installed-release"
-_system=$(Z2K_BENCH_ROUTER_MODEL= Z2K_BENCH_OPENWRT_VERSION= Z2K_BENCH_Z2KOW_VERSION= \
+_system=$(Z2K_BENCH_ROUTER_MODEL= Z2K_BENCH_OPENWRT_VERSION= Z2K_BENCH_Z2OW_VERSION= \
     Z2K_BENCH_WAN_INTERFACE= Z2K_BENCH_MODEL_FILE="$T/model" \
     Z2K_OPENWRT_RELEASE_FILE="$T/openwrt_release" Z2K_OW_INSTALLED_RELEASE_FILE="$T/installed-release" \
     z2k_ow_offload_benchmark_system_json)
 assert_eq "system metadata reads installed release context and leaves unknown WAN null" \
-    '{"router_model":"Fixture File Router","openwrt_version":"OpenWrt 24.10 file fixture","z2kow_version":"p-86.14-file","wan_interface":null}' \
+    '{"router_model":"Fixture File Router","openwrt_version":"OpenWrt 24.10 file fixture","z2ow_version":"p-86.14-file","wan_interface":null}' \
     "$_system"
 printf 'FLOWOFFLOAD=software\n' > "$Z2K_CONFIG"
 z2k_ow_flowoffload_available() { return 0; }
@@ -225,7 +225,7 @@ EOF
             assert_contains "success: software and hardware modes are present" "$T/state/flowoffload-benchmark/last-result.json" '"software":{"runs":[{'
             assert_contains "success: sub-noise differences produce no winner" "$T/state/flowoffload-benchmark/last-result.json" '"recommendation":null'
             assert_contains "success: stable complete series is accepted" "$T/state/flowoffload-benchmark/last-result.json" '"accepted":true'
-            assert_contains "success: system metadata is stored" "$T/state/flowoffload-benchmark/last-result.json" '"system":{"router_model":"Fixture Router","openwrt_version":"OpenWrt 24.10 fixture","z2kow_version":"p-86.14","wan_interface":"wan0"}'
+            assert_contains "success: system metadata is stored" "$T/state/flowoffload-benchmark/last-result.json" '"system":{"router_model":"Fixture Router","openwrt_version":"OpenWrt 24.10 fixture","z2ow_version":"p-86.14","wan_interface":"wan0"}'
             assert_contains "success: last successful result is retained" "$T/state/flowoffload-benchmark/last-success.json" '"status":"completed"'
             python3 -m json.tool "$T/state/flowoffload-benchmark/last-result.json" >/dev/null 2>&1 && _t_ok || _t_bad "success: result is valid JSON"
             ;;
