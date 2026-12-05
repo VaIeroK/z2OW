@@ -121,11 +121,19 @@ z2k_ow_restore_artifact_receipt() {
 }
 
 z2k_ow_legacy_packages_present() {
-    command -v apk >/dev/null 2>&1 || return 1
+    [ "$(z2k_ow_package_manager 2>/dev/null)" = apk ] || return 1
     for _pkg in z2k-adapter z2k-webpanel z2k-zapret2-runtime z2k-warp-runtime; do
         apk info -e "$_pkg" >/dev/null 2>&1 && return 0
     done
     return 1
+}
+
+z2k_ow_package_manager() {
+    case "${Z2K_PACKAGE_MANAGER:-}" in apk|opkg) printf '%s\n' "$Z2K_PACKAGE_MANAGER"; return 0 ;; esac
+    if command -v apk >/dev/null 2>&1; then printf '%s\n' apk
+    elif command -v opkg >/dev/null 2>&1; then printf '%s\n' opkg
+    else return 1
+    fi
 }
 
 z2k_ow_release_decision() {
@@ -227,12 +235,20 @@ z2k_ow_download() {
 
 z2k_ow_pkg_installed() {
     _pkg="$1"
-    apk info -e "$_pkg" >/dev/null 2>&1
+    case "$(z2k_ow_package_manager)" in
+        apk) apk info -e "$_pkg" >/dev/null 2>&1 ;;
+        opkg) opkg status "$_pkg" 2>/dev/null | grep -Eq '^Status: .* installed$' ;;
+        *) return 1 ;;
+    esac
 }
 
 z2k_ow_pkg_files() {
     _pkg="$1"
-    apk info --contents "$_pkg" 2>/dev/null
+    case "$(z2k_ow_package_manager)" in
+        apk) apk info --contents "$_pkg" 2>/dev/null ;;
+        opkg) opkg files "$_pkg" 2>/dev/null ;;
+        *) return 1 ;;
+    esac
 }
 
 # Разрешить только принадлежащие продукту пути из старого payload. Файлы
@@ -256,31 +272,51 @@ z2k_ow_pkg_remove_legacy() {
     [ -n "$_names" ] || return 0
     # Не позволять скриптам пакетов останавливать службы или удалять файлы,
     # которые передаются установщику полного набора файлов релиза.
+    [ "$(z2k_ow_package_manager)" = apk ] || return 1
     # shellcheck disable=SC2086
     apk del --no-scripts $_names
 }
 
 # Системные зависимости должны быть готовы до остановки работающего z2k.
 z2k_ow_system_dependencies() {
-    apk add kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini curl || {
-        echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
+    _pkg_manager="$(z2k_ow_package_manager)" || {
+        echo "z2k-openwrt: нужен apk или opkg для системных зависимостей" >&2
         return 1
     }
-    # Панель запускает собственный lighttpd на настроенном порту. Скрипты
-    # пакетов включают системный lighttpd, который занимает порт LuCI 80 и
-    # отвечает 403 на /cgi-bin/luci; ставить только сервер и модули.
-    apk add --no-scripts lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
-        echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
-        return 1
-    }
+    if [ "$_pkg_manager" = apk ]; then
+        apk add kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini curl || {
+            echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
+            return 1
+        }
+        # Панель запускает собственный lighttpd на настроенном порту. Скрипты
+        # пакетов включают системный lighttpd, который занимает порт LuCI 80.
+        apk add --no-scripts lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
+            echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
+            return 1
+        }
+    else
+        _lighttpd_was_installed=0
+        z2k_ow_pkg_installed lighttpd && _lighttpd_was_installed=1
+        opkg install kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini curl \
+            lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
+            echo "z2k-openwrt: не удалось обеспечить системные зависимости RouteRich" >&2
+            return 1
+        }
+        if [ "$_lighttpd_was_installed" = 0 ]; then
+            _lighttpd_init="$(z2k_ow_path /etc/init.d/lighttpd)"
+            if [ -x "$_lighttpd_init" ]; then
+                "$_lighttpd_init" stop >/dev/null 2>&1 || :
+                "$_lighttpd_init" disable >/dev/null 2>&1 || :
+            fi
+        fi
+    fi
 }
 
 z2k_ow_legacy_migrate() {
     _legacy_root="${1:-$(z2k_ow_path /usr/lib/z2k)}"
-    command -v apk >/dev/null 2>&1 || {
-        echo "z2k-openwrt: нужен apk для системных зависимостей OpenWrt" >&2
-        return 1
-    }
+    # Предыдущие component-пакеты публиковались только для apk. У opkg-сборки
+    # нет нашего старого feed; не трогаем чужие opkg-пакеты и их postinst.
+    [ "$(z2k_ow_package_manager)" = apk ] || return 0
     _names=""
     _legacy_key="$_legacy_root/share/z2k-feed.pem"
     _feed_dir="$(z2k_ow_path /etc/apk/repositories.d)"
@@ -1399,7 +1435,7 @@ z2k_ow_system_preflight() {
     local _release _meminfo="${Z2K_OW_MEMINFO_FILE:-/proc/meminfo}" _available_kb
     [ -r "$_release_file" ] || { echo "z2k-openwrt: это не OpenWrt — $_release_file недоступен" >&2; return 1; }
     . "$_release_file"
-    [ "${DISTRIB_ID:-}" = OpenWrt ] || { echo "z2k-openwrt: поддерживается только OpenWrt" >&2; return 1; }
+    case "${DISTRIB_ID:-}" in OpenWrt|RouteRich) ;; *) echo "z2k-openwrt: поддерживаются только OpenWrt и RouteRich" >&2; return 1 ;; esac
     _release=${DISTRIB_RELEASE:-}
     case "$_release" in
         SNAPSHOT) ;;
@@ -1408,10 +1444,10 @@ z2k_ow_system_preflight() {
                 if (!match(version, /^[0-9]+\.[0-9]+/)) exit 1
                 split(substr(version, RSTART, RLENGTH), part, /\./)
                 exit !((part[1] > 24) || (part[1] == 24 && part[2] >= 10))
-            }' || { echo "z2k-openwrt: поддерживается OpenWrt 24.10 или новее с apk" >&2; return 1; }
+            }' || { echo "z2k-openwrt: поддерживается OpenWrt или RouteRich 24.10 или новее" >&2; return 1; }
             ;;
     esac
-    command -v apk >/dev/null 2>&1 || { echo "z2k-openwrt: нужен apk для системных зависимостей OpenWrt" >&2; return 1; }
+    z2k_ow_package_manager >/dev/null 2>&1 || { echo "z2k-openwrt: нужен apk или opkg для системных зависимостей" >&2; return 1; }
     for _tool in awk df du grep ls readlink sha256sum sync tar tr xargs; do
         command -v "$_tool" >/dev/null 2>&1 || { echo "z2k-openwrt: необходимая системная команда отсутствует: $_tool" >&2; return 1; }
     done
@@ -1732,7 +1768,7 @@ _z2k_ow_install_release_locked() {
         z2k_ow_extract_target_payload "$_archive" "$_stage" "$_work/archive-list" "$_work" "$_tmp_work" \
             || { z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work"; return 1; }
     fi
-    # Проверить постоянное хранилище до установки пакетов: apk сам меняет
+    # Проверить постоянное хранилище до установки пакетов: менеджер пакетов меняет
     # overlay, поэтому отказ по недостатку места должен наступить раньше.
     if [ "$_same_artifact_reinstall" = 1 ]; then
         z2k_ow_install_progress "Заранее проверяю место для повторной установки"
@@ -1746,7 +1782,7 @@ _z2k_ow_install_release_locked() {
     fi
     z2k_ow_install_progress "Проверяю системные зависимости до остановки служб"
     z2k_ow_system_dependencies || { z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work"; return 1; }
-    # apk мог занять место: повторить расчёт payload на каждой целевой ФС.
+    # Менеджер пакетов мог занять место: повторить расчёт payload на каждой целевой ФС.
     if [ "$_same_artifact_reinstall" = 1 ]; then
         z2k_ow_install_progress "Повторно проверяю место для архива и замены прежних файлов"
         z2k_ow_overlay_direct_preflight "$_archive" "$_target_arch" "$_paths" "$_work" \
