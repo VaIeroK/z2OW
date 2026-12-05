@@ -212,7 +212,7 @@ rm -f "$T/apk.log" "$T/wget.log" "$T/install-call"
 if sh "$INSTALLER" > "$T/old-openwrt.out" 2>&1; then
     _t_bad "unsupported OpenWrt release was accepted"
 else
-    assert_contains "old firmware reports the minimum supported version" "$T/old-openwrt.out" "OpenWrt 24.10 или новее"
+    assert_contains "old firmware reports the minimum supported version" "$T/old-openwrt.out" "OpenWrt или RouteRich 24.10 или новее"
 fi
 [ ! -e "$T/apk.log" ] && _t_ok || _t_bad "unsupported release ran apk"
 [ ! -e "$T/wget.log" ] && _t_ok || _t_bad "unsupported release downloaded installer metadata"

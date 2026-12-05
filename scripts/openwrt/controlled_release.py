@@ -18,7 +18,7 @@ TAG_RE = re.compile(r"(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*)\Z")
 ARTIFACT_NAME = "openwrt-rootfs.tar.gz"
 ARCHITECTURES = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
 ARCHIVE_NAME_TEMPLATE = "openwrt-rootfs-{arch}.tar.gz"
-RELEASE_REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "VaIeroK/z2OW").lower()
+RELEASE_REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "VaIeroK/z2OW")
 RELEASE_BASE = f"https://github.com/{RELEASE_REPOSITORY}/releases/download"
 LEGACY_RELEASE_BASE = RELEASE_BASE
 TECHNICAL_RELEASE_TAG_RE = re.compile(r"openwrt-[0-9a-f]{40}\Z")
@@ -94,13 +94,10 @@ def _release_url(source_sha: str, filename: str) -> str:
 
 def _technical_release_tag(url: object, filename: str) -> str | None:
     suffix = f"/{filename}"
-    if not isinstance(url, str) or not url.endswith(suffix):
+    prefix = f"{RELEASE_BASE}/"
+    if not isinstance(url, str) or not url.startswith(prefix) or not url.endswith(suffix):
         return None
-    match = re.fullmatch(
-        rf"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/([^/]+){re.escape(suffix)}",
-        url,
-    )
-    tag = match.group(1) if match else ""
+    tag = url[len(prefix) : -len(suffix)]
     return tag if TECHNICAL_RELEASE_TAG_RE.fullmatch(tag) else None
 
 

@@ -964,13 +964,13 @@ jobs:
           previous_manifest="$RUNNER_TEMP/p8617-UPDATES.json"
           previous_signature="$RUNNER_TEMP/p8617-UPDATES.json.sig"
           curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/VaIeroK/z2OW/74f6d03ce83b2640d99b403d34142e1d36f361e7/UPDATES.json \
+            https://raw.githubusercontent.com/VaIeroK/z2OW/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json \
             -o "$previous_manifest"
           curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/VaIeroK/z2OW/74f6d03ce83b2640d99b403d34142e1d36f361e7/UPDATES.json.sig \
+            https://raw.githubusercontent.com/VaIeroK/z2OW/772b8a0892966a1894b6cc8957f4bad843534ac5/UPDATES.json.sig \
             -o "$previous_signature"
-          printf '%s  %s\n' 79d62848550786288ba7574964b0085dcf257cb28274b81eb0808963ef031695 "$previous_manifest" | sha256sum -c -
-          printf '%s  %s\n' a660acfb0332f3d232ed87ede93bb181c809acf85a7ea1e39eb629b2a7a85374 "$previous_signature" | sha256sum -c -
+          printf '%s  %s\n' 795f272182eaed49ae0bb90269a477c89bdb7491cf5d3924d40526dea2ec1d4d "$previous_manifest" | sha256sum -c -
+          printf '%s  %s\n' 06dd3104dfb851764051f27b313562fe4fab07befc85f569c6e59943e31e65c6 "$previous_signature" | sha256sum -c -
           test -s "$RUNNER_TEMP/openwrt-candidate/openwrt-rootfs.tar.gz"
           sh scripts/openwrt/upgrade-acceptance.sh \
             "$previous_manifest" "$previous_signature" \
