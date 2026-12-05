@@ -260,23 +260,15 @@ generate_nfqws2_opt_from_strategies() {
     # --payload=discord_ip_discovery,stun — гейтим именно discovery/STUN-сигнатуры
     # (не quic_initial — то для QUIC/443, не для голоса). БЕЗ keepalive (см.
     # NFQWS2_PORTS_UDP_KEEPALIVE ниже — отключён по этой же причине).
-    # Голосовой пул использует QUIC Initial с SNI steamcommunity.com.
-    # Порядок плеч и число повторов подобраны upstream по замерам.
-    # strategy=1 — первое плечо пула; для новых соединений его обновит замер.
-    # просадки голоса — "поиграться репитами" #6915; 10 = рабочий референс юзера);
-    # 2-6 — fallback'и (разные repeats/ttl) для circular-перебора, все под d4-cutoff.
-    # 2026-04-30: blob мигрирован quic_google → quic_dbankcloud (TSPU
-    # фингерпринтит google-QUIC clienthello, dbankcloud обходит надёжнее).
-    # hostkey=z2k_nohost_key — нативный hostkey-генератор (z2k-modern-core.lua,
-    # через bol-van automate_host_record arg.hostkey). Discord/STUN UDP без SNI
-    # → константа "nohost" → shared rotation state autostate[discord_udp][nohost]
-    # вместо per-IP фрагментации стокового host_ip fallback'а (иначе Discord
-    # voice холодно стартует на каждом новом DC-IP). Нативная замена archived
-    # allow_nohost (z2k-autocircular) — алгоритм ротации остаётся circular().
-    # `send` + `drop` are tagged on every circular arm: circular skips untagged
-    # actions. They replay the real discovery/STUN request after its decoys and
-    # prevent the queued copy from disappearing at the postrouting NFQUEUE hook.
-    discord_udp="--filter-udp=50000-50100,1400,3478-3481,5349,19294-19344 --filter-l7=discord,stun --in-range=a --out-range=a --payload=all --lua-desync=circular:fails=3:time=60:udp_in=1:udp_out=4:key=discord_udp:hostkey=z2k_nohost_key --in-range=x --out-range=-d4 --payload=discord_ip_discovery,stun --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=6:strategy=1 --lua-desync=send:dir=out:strategy=1 --lua-desync=drop:dir=out:strategy=1 --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=10:strategy=2 --lua-desync=send:dir=out:strategy=2 --lua-desync=drop:dir=out:strategy=2 --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=3:strategy=3 --lua-desync=send:dir=out:strategy=3 --lua-desync=drop:dir=out:strategy=3 --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=6:ip_autottl=-2,3-20:strategy=4 --lua-desync=send:dir=out:strategy=4 --lua-desync=drop:dir=out:strategy=4 --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=4:strategy=5 --lua-desync=send:dir=out:strategy=5 --lua-desync=drop:dir=out:strategy=5 --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=5:strategy=6 --lua-desync=send:dir=out:strategy=6 --lua-desync=drop:dir=out:strategy=6"
+    # Голосовой пул использует шесть стратегий upstream и общий ключ nohost.
+    # В OpenWrt send и drop выпускают запрос вслед за фейками ровно один раз.
+    discord_udp="--filter-udp=50000-50100,1400,3478-3481,5349,19294-19344 --filter-l7=discord,stun --in-range=a --out-range=a --payload=all --lua-desync=circular:fails=3:time=60:udp_in=1:udp_out=4:key=discord_udp:hostkey=z2k_nohost_key --in-range=x --out-range=-d4 --payload=discord_ip_discovery,stun"
+    discord_udp="$discord_udp --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=6:strategy=1 --lua-desync=send:dir=out:strategy=1 --lua-desync=drop:dir=out:strategy=1"
+    discord_udp="$discord_udp --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=6:strategy=2 --lua-desync=fake:payload=all:blob=quic_initial_www_google_com_2:repeats=3:strategy=2 --lua-desync=fake:payload=all:blob=quic_initial_www_google_com_3:repeats=1:strategy=2 --lua-desync=send:dir=out:strategy=2 --lua-desync=drop:dir=out:strategy=2"
+    discord_udp="$discord_udp --payload=discord_ip_discovery --lua-desync=fake:payload=all:blob=stun:repeats=3:strategy=3 --payload=discord_ip_discovery,stun --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=3:strategy=3 --lua-desync=send:dir=out:strategy=3 --lua-desync=drop:dir=out:strategy=3"
+    discord_udp="$discord_udp --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=6:ip_autottl=-2,3-20:strategy=4 --lua-desync=send:dir=out:strategy=4 --lua-desync=drop:dir=out:strategy=4"
+    discord_udp="$discord_udp --lua-desync=fake:payload=all:blob=quic_initial_www_google_com_2:repeats=6:strategy=5 --lua-desync=fake:payload=all:blob=quic_initial_www_google_com_3:repeats=1:strategy=5 --lua-desync=udplen:payload=all:increment=32:min=1200:max=1300:strategy=5 --lua-desync=send:dir=out:strategy=5 --lua-desync=drop:dir=out:strategy=5"
+    discord_udp="$discord_udp --lua-desync=fake:payload=all:blob=quic_initial_steamcommunity_com:repeats=5:strategy=6 --lua-desync=send:dir=out:strategy=6 --lua-desync=drop:dir=out:strategy=6"
 
     # Дефолт для пула, чей Strategy.txt пуст или нечитаем.
     #
@@ -318,27 +310,27 @@ generate_nfqws2_opt_from_strategies() {
     [ -z "$rkn_tcp" ] && rkn_tcp=$(_z2k_pool_default rkn_tcp)
 
 
-    # Share rotation between subdomains using the native two-label scope.
-    # The fallback must use the same keys when the optional helper is absent.
+    # При отсутствии Lua-помощника движок использует полные имена хостов.
     ensure_circular_host_scope() {
         local input="$1" out="" token="" opts="" part="" rest=""
-        local old_ifs="$IFS" explicit_hostkey=""
+        local old_ifs="$IFS" explicit_hostkey="" scope=""
         set -f
         for token in $input; do
             case "$token" in
                 --lua-desync=circular:*)
                     opts="${token#--lua-desync=circular:}"
-                    rest=""; explicit_hostkey=""
+                    rest=""; explicit_hostkey=""; scope=""
                     IFS=':'
                     for part in $opts; do
                         case "$part" in
-                            nld=*) ;;
+                            nld=*) scope="$part" ;;
                             hostkey=*) explicit_hostkey=1; rest="${rest:+$rest:}$part" ;;
                             *) rest="${rest:+$rest:}$part" ;;
                         esac
                     done
                     IFS="$old_ifs"
-                    token="--lua-desync=circular:${rest:+$rest:}nld=2"
+                    if [ -z "$explicit_hostkey" ]; then scope="nld=0"; fi
+                    token="--lua-desync=circular${rest:+:$rest}${scope:+:$scope}"
                     if [ -z "$explicit_hostkey" ] && [ -f "${ZAPRET2_DIR:-/opt/zapret2}/lua/z2k-modern-core.lua" ]; then
                         token="${token}:hostkey=z2k_service_hostkey"
                     fi
@@ -1672,9 +1664,8 @@ generate_nfqws2_opt_from_strategies() {
     fi
     # Phase 3 merge: YouTube + googlevideo collapsed to a single google_tls
     # profile. Hostlist triggers OR — hostlist=YT/List.txt ∪ hostlist-domains=
-    # googlevideo.com (confirmed by hostlist.c:262-281). Circular pins per-SLD
-    # thanks to nld=2, so youtube.com and googlevideo.com maintain independent
-    # strategy picks even though they share the key=google_tls state.
+    # googlevideo.com (hostlist.c). Отдельные ключи хостов YouTube и общий ключ
+    # видеокэшей googlevideo.com сохраняются в одном пуле google_tls.
     # GV strategies follow the final YouTube slot so both pools share one key.
     # Pre-Phase-3 else path keeps the legacy two-profile layout for rollback.
     if [ "$Z2K_REFACTOR_PHASE3" = "1" ]; then
@@ -1814,6 +1805,7 @@ generate_nfqws2_opt_from_strategies() {
     http_rkn="--filter-tcp=80 $wl_excl --hostlist=${extra_strats_dir}/TCP/RKN/List.txt${rkn_http_extras} --in-range=-s5556 --payload=all --lua-desync=circular:fails=3:time=60:key=http_rkn:nld=2 --lua-desync=http_methodeol:payload=http_req:dir=out:strategy=1 --lua-desync=syndata:payload=http_req:dir=out:strategy=2 --lua-desync=multisplit:payload=http_req:dir=out:strategy=2 --lua-desync=hostfakesplit:payload=http_req:dir=out:ip_ttl=2:repeats=1:strategy=3 --lua-desync=fake:payload=http_req:dir=out:blob=fake_default_http:badsum:repeats=1:strategy=4 --lua-desync=fakedsplit:payload=http_req:dir=out:pos=method+2:badsum:strategy=5 --lua-desync=fake:payload=http_req:dir=out:blob=0x0E0E0F0E:tcp_md5:strategy=6 --lua-desync=multisplit:payload=http_req:dir=out:pos=host+1:seqovl=2:strategy=6 --lua-desync=fake:payload=http_req:dir=out:blob=fake_default_http:badsum:repeats=1:strategy=7 --lua-desync=multisplit:payload=http_req:dir=out:pos=method+2:strategy=7 --lua-desync=fake:payload=http_req:dir=out:blob=fake_default_http:badsum:repeats=1:strategy=8 --lua-desync=fakedsplit:payload=http_req:dir=out:pos=method+2:ip_autottl=2,1-64:badsum:strategy=8 --in-range=x --new"
 
     # HTTP shares the same retrans/reset policy as TLS.
+    http_rkn=$(ensure_circular_host_scope "$http_rkn")
     http_rkn=$(ensure_circular_doc_args "$http_rkn")
     # HTTP-пул создаётся после общей проводки: подключаем обёртку здесь.
     if [ -f "${ZAPRET2_DIR:-/opt/zapret2}/lua/z2k-alert.lua" ]; then

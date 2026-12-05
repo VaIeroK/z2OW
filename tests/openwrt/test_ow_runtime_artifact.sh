@@ -14,14 +14,14 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 _url="$(sed -n 's/^URL=//p' "$ROOT/platform/openwrt/runtime-pin" | head -1)"
 _sha="$(sed -n 's/^SHA256=//p' "$ROOT/platform/openwrt/runtime-pin" | head -1)"
 assert_eq "URL официального архива OpenWrt" \
-    "https://github.com/necronicle/zapret2-z2k/releases/download/v1.0.7-z2k-r0/zapret2-v1.0.7-z2k-r0-openwrt-embedded.tar.gz" \
+    "https://github.com/necronicle/zapret2-z2k/releases/download/v1.0.8-z2k-r0/zapret2-v1.0.8-z2k-r0-openwrt-embedded.tar.gz" \
     "$_url"
 assert_eq "SHA-256 официального архива" \
-    "bc741e78eda3aaac8733aeaa246b18ed9b2fd780e421689b4cac969a6fd9cfca" "$_sha"
+    "fac5805bcf9f6e50381038aaeb695677b77c9ecabc85b9ee703fc1443786ea52" "$_sha"
 assert_eq "pinned archive bytes match the digest" "$_sha" "$(sha256sum "$ARCHIVE" | awk '{print $1}')"
-assert_eq "размер закреплённого архива" "4355526" "$(wc -c < "$ARCHIVE" | tr -d ' ')"
+assert_eq "размер закреплённого архива" "4362084" "$(wc -c < "$ARCHIVE" | tr -d ' ')"
 
-_root='zapret2-v1.0.7-z2k-r0'
+_root='zapret2-v1.0.8-z2k-r0'
 for _arch in arm arm64 mips mipsel riscv64 x86 x86_64; do
     for _binary in nfqws2 ip2net mdig; do
         tar -tzf "$ARCHIVE" | grep -Fxq "$_root/binaries/linux-$_arch/$_binary" \
@@ -31,12 +31,12 @@ done
 
 tar -xOzf "$ARCHIVE" "$_root/install_bin.sh" > "$TMP/install_bin.sh" || exit 1
 assert_eq "root-run installer digest remains verified" \
-    "524321c662d5f77feae034208e52a404bdc4286d2b779616e60f420b3b0d93f6" \
+    "64fe0e1961a0359c7b04f9086af9e603c69bb4921f59f94cf84d9144071e4e46" \
     "$(sha256sum "$TMP/install_bin.sh" | awk '{print $1}')"
 tar -xOzf "$ARCHIVE" "$_root/binaries/linux-x86_64/nfqws2" > "$TMP/nfqws2" || exit 1
 chmod 0755 "$TMP/nfqws2"
 _version="$("$TMP/nfqws2" --version 2>&1)"
-case "$_version" in *"v1.0.7-z2k-r0"*) _t_ok ;; *) _t_bad "движок сообщает закреплённую версию: $_version" ;; esac
+case "$_version" in *"v1.0.8-z2k-r0"*) _t_ok ;; *) _t_bad "движок сообщает закреплённую версию: $_version" ;; esac
 "$TMP/nfqws2" --dry-run --qnum=200 --filter-tcp=443 --filter-l7=tls > "$TMP/dry-run" 2>&1 \
     && grep -q 'command line parameters verified' "$TMP/dry-run" \
     && _t_ok || _t_bad "pinned engine accepts a TLS profile in dry-run mode"

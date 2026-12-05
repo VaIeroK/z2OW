@@ -128,8 +128,9 @@ assert_eq "регистрации blob=4pda больше нет" "0" \
 _ref=$(grep -ohE '(blob|seqovl_pattern|pattern|fallback)=[A-Za-z_][A-Za-z0-9_]*' \
        "$ROOT/strats_new2.txt" "$ROOT/quic_strats.ini" "$ROOT/lib/config_official.sh" 2>/dev/null \
        | sed 's/.*=//' | sort -u)
-_reg=$(grep -ohE '\-\-blob=[A-Za-z_][A-Za-z0-9_]*:' "$ROOT/files/S99zapret2.new" 2>/dev/null \
-       | sed 's/--blob=//; s/:$//' | sort -u)
+_registrations=$(sed -n 's/.*"\([A-Za-z_][A-Za-z0-9_]*:[A-Za-z0-9_.-]*\.bin\)".*/\1/p' \
+    "$ROOT/platform/openwrt/optbase.sh")
+_reg=$(printf '%s\n' "$_registrations" | cut -d: -f1 | sort -u)
 # Блоб может не иметь файла вовсе: наш Lua готовит его в рантайме и кладёт в
 # desync под этим именем (обход блокировки по объёму — фейковый ClientHello с
 # подобранным именем собирается на лету, файлом его не выразить). Такой блоб
@@ -182,7 +183,7 @@ _orphan=""
 for _f in "$ROOT"/files/fake/*.bin; do
     [ -f "$_f" ] || continue
     _n=$(basename "$_f")
-    grep -q "files/fake/$_n\"" "$ROOT/files/S99zapret2.new" || _orphan="$_orphan $_n"
+    printf '%s\n' "$_registrations" | cut -d: -f2 | grep -Fxq "$_n" || _orphan="$_orphan $_n"
 done
 if [ -z "$_orphan" ]; then
     ok "нет файлов, которые возим без регистрации"

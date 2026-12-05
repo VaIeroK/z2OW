@@ -58,10 +58,10 @@ else
 fi
 
 _ow_pin=$(sed -n 's/^URL=.*\/download\/\([^/]*\)\/.*$/\1/p' "$ROOT/platform/openwrt/runtime-pin")
-if [ "$_ow_pin" = "v1.0.7-z2k-r0" ]; then
-    ok "OpenWrt закрепляет движок v1.0.7-z2k-r0 с поддержкой исключений доменов"
+if [ "$_ow_pin" = "v1.0.8-z2k-r0" ]; then
+    ok "OpenWrt закрепляет движок v1.0.8-z2k-r0"
 else
-    no "пин движка OpenWrt" "v1.0.7-z2k-r0" "$_ow_pin"
+    no "пин движка OpenWrt" "v1.0.8-z2k-r0" "$_ow_pin"
 fi
 
 # --- 3. диагностика: флаг = отклонение, его отсутствие = норма ----------------

@@ -178,6 +178,20 @@ output=$(generate_nfqws2_opt_from_strategies)
 assert_contains "default YT" "--hostlist=$MOCK_EXTRA_STRATS/TCP/YT/List.txt" "$output"
 assert_contains "default RKN" "key=rkn_tcp" "$output"
 assert_contains "default voice" "key=discord_udp" "$output"
+voice_profile=$(printf '%s\n' "$output" | grep 'key=discord_udp:')
+voice_ids=$(printf '%s\n' "$voice_profile" | tr ' ' '\n' | sed -n 's/.*:strategy=\([0-9][0-9]*\)$/\1/p' |
+    sort -nu | awk '{ printf "%s%s", (NR > 1 ? "," : ""), $0 }')
+assert_eq "голосовой пул содержит шесть стратегий" '1,2,3,4,5,6' "$voice_ids"
+assert_contains "в очереди обрабатываются первые пакеты обнаружения Discord/STUN" \
+    '--in-range=x --out-range=-d4 --payload=discord_ip_discovery,stun' "$voice_profile"
+assert_contains "дополнительный STUN-образец ограничен Discord Discovery" \
+    '--payload=discord_ip_discovery --lua-desync=fake:payload=all:blob=stun:repeats=3:strategy=3 --payload=discord_ip_discovery,stun' "$voice_profile"
+assert_contains "удлинение происходит до отправки пакета из очереди OpenWrt" \
+    '--lua-desync=udplen:payload=all:increment=32:min=1200:max=1300:strategy=5 --lua-desync=send:dir=out:strategy=5 --lua-desync=drop:dir=out:strategy=5' "$voice_profile"
+for _id in 1 2 3 4 5 6; do
+    assert_contains "стратегия $_id выпускает исходящий пакет один раз" \
+        "--lua-desync=send:dir=out:strategy=$_id --lua-desync=drop:dir=out:strategy=$_id" "$voice_profile"
+done
 # Full regeneration must preserve switches, including a second regeneration.
 printf 'ENABLED=0\nDISABLE_IPV6=1\nZ2K_CATEGORY_YOUTUBE=0\nZ2K_CATEGORY_RKN=0\nZ2K_CATEGORY_DISCORD_VOICE=0\nZ2K_QUIC_OFF=1\nZ2K_YT_QUIC_OFF=1\n' > "$MOCK_ZAPRET2/config"
 for pass in 1 2; do

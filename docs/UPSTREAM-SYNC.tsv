@@ -70,3 +70,7 @@ README.md	9e9feb145cc83837915b389e5407136002dc50c5	21e1493d207b97ce34a4ec82003f3
 docs/cli.md	-	b5033380e0b9aa2d312ff8f1d234ae910719d32a	ADAPTED	Применимые операции описаны в README и документации выпуска для z2ow, с учётом procd и схемы установки OpenWrt.
 docs/user-guide.md	-	aa520f54b2cec3a50351ead7b990724f4d342b33	ADAPTED	Видеорежимы и DNS сверены с OpenWrt. Команды Entware, NDM и общей зачистки не применяются к жизненному циклу z2ow.
 docs/strategies.md	-	6ab36faf9068b45a073c31a215a2823cd0f5fb7a	ADAPTED	Поведение видеопулов и сортировку по возрасту описывает существующий раздел README.
+
+# p-88.18..p-88.22 / seq 196..200: ff4970c945021f2a146a51f3bf36109c933aff87..b43c4db8da7d7751065f48ac8e6e6c6e992326fd
+docs/strategies.md	6ab36faf9068b45a073c31a215a2823cd0f5fb7a	4756d40ece44ab9816486be5350f960bae95c7c9	ADAPTED	Правила автоподбора и приоритет закреплений описаны в руководстве пользователя OpenWrt.
+webpanel/www/js/pages/strategies.js	a753a344052838a93c46ba3d6e6a81ac36fa5efb	b5b93aeb35aec4daf5d478c50c5a678d51d675e0	ADAPTED	Подсказка отражает точные имена, семейства IP и общий ключ видеокэшей.

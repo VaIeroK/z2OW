@@ -9,7 +9,8 @@
 # tmp-file + rename writes. Keep that protocol here so the daemon never sees a
 # partially rewritten state file.
 Z2K_QUIC_STATE_MIGRATION_MARKER="${Z2K_QUIC_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/quic-pool-key-migrated}"
-Z2K_SLD_STATE_MIGRATION_MARKER="${Z2K_SLD_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-sld-v1.done}"
+Z2K_HOST_STATE_MIGRATION_MARKER="${Z2K_HOST_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-host-v2.done}"
+Z2K_VOICE_STATE_MIGRATION_MARKER="${Z2K_VOICE_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/discord-voice-v6.done}"
 Z2K_POOL_RENUMBER_MIGRATION_MARKER="${Z2K_POOL_RENUMBER_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/pool-renumber-v1.done}"
 Z2K_CUSTOM_BLOB_MIGRATION_MARKER="${Z2K_CUSTOM_BLOB_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/custom-blobs-v1.done}"
 
@@ -387,15 +388,12 @@ z2k_ow_migrate_pool_renumber() {
     return 0
 }
 
-# Upstream p-86.2 changes domain rotation from full hostnames to the native
-# second-level scope (nld=2). OpenWrt stores the same rotator rows in a
-# persistent primary file and one or more fallbacks, so merge them before
-# rewriting every extant copy. This runs in procd start_service before the
-# nfqws2 instance is registered; a held writer lock fails closed and retries
-# on the next service start.
-z2k_ow_migrate_sld_state() {
-    local _primary="${STATE_FILE:-${Z2K_STATE:-/etc/z2k/state}/state.tsv}"
-    local _fallback="${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-${Z2K_TMP:-/tmp/z2k}}/z2k-autocircular-state.tsv"
+# Объединить копии состояния перед запуском nfqws2. Сохраняем полные имена,
+# явные закрепления прежних ключей и общий ключ видеокэшей googlevideo.com.
+z2k_ow_migrate_host_state() {
+    [ -f "$Z2K_HOST_STATE_MIGRATION_MARKER" ] && return 0
+    local _primary="${STATE_FILE:-${Z2K_AUTOCIRCULAR_DIR:-${Z2K_ETC:-/etc/z2k}/autocircular}/state.tsv}"
+    local _fallback="${STATE_FILE_FALLBACK:-${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-${Z2K_AUTOCIRCULAR_FALLBACK_DIR:-${Z2K_TMP:-/tmp/z2k}/autocircular}}/z2k-autocircular-state.tsv}"
     local _legacy="${Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE:-/tmp/z2k-autocircular-state.tsv}"
     local _files="" _sources="" _locked="" _f _f_attrs _seen="" _rc=0 _merged _tmp _needs=0
 
@@ -424,8 +422,8 @@ z2k_ow_migrate_sld_state() {
     _merged="${Z2K_TMP:-/tmp/z2k}/state.sld.$$"
     if [ "$_rc" = 0 ]; then
         for _f in $_files; do
-            if [ -f "$_f" ] && [ ! -f "$_f.pre-86.2" ] && \
-               ! cp -p "$_f" "$_f.pre-86.2" 2>/dev/null; then
+            if [ -f "$_f" ] && [ ! -f "$_f.pre-p-88.22" ] && \
+               ! cp -p "$_f" "$_f.pre-p-88.22" 2>/dev/null; then
                 _rc=1
                 break
             fi
@@ -435,20 +433,18 @@ z2k_ow_migrate_sld_state() {
         mkdir -p "$(dirname "$_merged")" 2>/dev/null || _rc=1
     fi
     if [ "$_rc" = 0 ]; then
-        # Frozen rows win over automatic rows; then choose the newest row. If
-        # timestamps tie, prefer a row already stored at the canonical root,
-        # then use a stable lexical tie-break. Keep family suffixes, IPs,
-        # nohost, strategy and optional trailing columns intact.
+        # Закрепление приоритетнее автоматической записи, затем выбираем
+        # актуальную запись по времени. При равенстве сохраняем точный ключ.
         # shellcheck disable=SC2086
         awk -F '\t' 'BEGIN { OFS="\t" }
             !/^#/ && NF >= 3 {
                 original=tolower($2); host=original; family=""
                 if (host ~ /\|[46]$/) { family=substr(host,length(host)-1); host=substr(host,1,length(host)-2) }
                 sub(/\.$/,"",host)
-                if (host != "nohost" && host !~ /:/ && host !~ /^[0-9.]+$/) {
-                    n=split(host,labels,".")
-                    if (n > 2) host=labels[n-1] "." labels[n]
-                }
+                if ($1 == "gv_tcp" && ($5 == "auto" || $5 == "") &&
+                    host !~ /(^|[.])(googlevideo[.]com|youtube[.]com|gvt1[.]com)$/) next
+                if ($1 ~ /^(gv_tcp|quic|google_tls|yt_quic)$/ && host ~ /[.]googlevideo[.]com$/)
+                    host="googlevideo.com"
                 canonical=host family; id=$1 FS canonical
                 frozen=($5 == "frozen"); stamp=$4+0; exact=(original == canonical)
                 if (!(id in row) || frozen > pin[id] ||
@@ -464,7 +460,7 @@ z2k_ow_migrate_sld_state() {
             END { for (id in row) print row[id] }
         ' $_sources > "${_merged}.rows" 2>/dev/null || _rc=1
         if [ "$_rc" = 0 ]; then
-            { printf '# z2k autocircular state: second-level domain keys (86.2)\n'
+            { printf '# z2k autocircular state\n'
               LC_ALL=C sort "${_merged}.rows"
             } > "$_merged" 2>/dev/null || _rc=1
         fi
@@ -505,18 +501,62 @@ z2k_ow_migrate_sld_state() {
         done
     fi
     if [ "$_rc" = 0 ]; then
-        mkdir -p "$(dirname "$Z2K_SLD_STATE_MIGRATION_MARKER")" 2>/dev/null || _rc=1
-        _tmp="${Z2K_SLD_STATE_MIGRATION_MARKER}.tmp.$$"
-        if [ "$_rc" = 0 ]; then
-            printf 'domain-sld migrated\n' > "$_tmp" 2>/dev/null || _rc=1
-            if [ "$_rc" = 0 ] && ! cmp -s "$_tmp" "$Z2K_SLD_STATE_MIGRATION_MARKER"; then
-                mv -f "$_tmp" "$Z2K_SLD_STATE_MIGRATION_MARKER" 2>/dev/null || _rc=1
-            fi
-        fi
+        _z2k_ow_mark_state_migrated "$Z2K_HOST_STATE_MIGRATION_MARKER" || _rc=1
     fi
 
     for _f in $_files; do rm -f "${_f}.sld.$$" 2>/dev/null || true; done
-    rm -f "$_merged" "${_merged}.rows" "${Z2K_SLD_STATE_MIGRATION_MARKER}.tmp.$$" 2>/dev/null || true
+    rm -f "$_merged" "${_merged}.rows" 2>/dev/null || true
     for _f in $_locked; do _z2k_ow_state_lock_release "$_f"; done
     return "$_rc"
+}
+
+_z2k_ow_mark_state_migrated() {
+    local _marker="$1" _tmp="${1}.tmp.$$"
+    mkdir -p "$(dirname "$_marker")" && printf 'Состояние перенесено\n' > "$_tmp" &&
+        mv -f "$_tmp" "$_marker" && return 0
+    rm -f "$_tmp" 2>/dev/null || true
+    return 1
+}
+
+# Сжатие пула откладывается, пока используется ручная конфигурация или голос
+# выключен. Правим только его строки в каждой копии состояния под блокировкой.
+z2k_ow_migrate_voice_state() {
+    [ -f "$Z2K_VOICE_STATE_MIGRATION_MARKER" ] && return 0
+    case "${NFQWS2_OPT:-}" in
+        *'key=discord_udp:'*'blob=stun:repeats=3:strategy=3 '*':increment=32:min=1200:max=1300:strategy=5 '*) ;;
+        *) return 0 ;;
+    esac
+    local _custom="${Z2K_EXTRA_STRATEGIES_RUNTIME:-${Z2K_ETC:-/etc/z2k}/lists/custom-strategies}/discord_udp.txt"
+    if grep -qvE '^[[:space:]]*(#|$)' "$_custom" 2>/dev/null; then return 0; fi
+    local _primary="${STATE_FILE:-${Z2K_AUTOCIRCULAR_DIR:-${Z2K_ETC:-/etc/z2k}/autocircular}/state.tsv}"
+    local _fallback="${STATE_FILE_FALLBACK:-${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-${Z2K_AUTOCIRCULAR_FALLBACK_DIR:-${Z2K_TMP:-/tmp/z2k}/autocircular}}/z2k-autocircular-state.tsv}"
+    local _legacy="${Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE:-/tmp/z2k-autocircular-state.tsv}"
+    local _path _seen=" " _tmp _out _rc=0
+    for _path in "$_primary" "$_fallback" "$_legacy"; do
+        case "$_seen" in *" $_path "*) continue ;; esac
+        _seen="$_seen$_path "
+        [ -s "$_path" ] || continue
+        _z2k_ow_state_lock_acquire "$_path" || return 1
+        _tmp="${_path}.voice.$$"; _out="${_tmp}.content"
+        if ! awk -F '\t' 'BEGIN { OFS="\t" }
+            $1 == "discord_udp" && NF >= 3 {
+                if ($3 == 9) $3=3
+                else if ($3 == 11) $3=2
+                else if ($3 == 12) $3=5
+                else if ($3 == 7 || $3 == 8 || $3 == 10) { $3=1; $5="auto" }
+            }
+            { print }
+        ' "$_path" > "$_out"; then
+            _rc=1
+        elif ! cmp -s "$_path" "$_out"; then
+            if ! { [ -f "$_path.pre-voice-v6" ] || cp -p "$_path" "$_path.pre-voice-v6"; } ||
+               ! cp -p "$_path" "$_tmp" || ! cat "$_out" > "$_tmp" || ! mv -f "$_tmp" "$_path"; then
+                _rc=1
+            fi
+        fi
+        rm -f "$_tmp" "$_out" 2>/dev/null || true
+        _z2k_ow_state_lock_release "$_path"
+        [ "$_rc" = 0 ] || return 1
+    done
+    _z2k_ow_mark_state_migrated "$Z2K_VOICE_STATE_MIGRATION_MARKER"
 }

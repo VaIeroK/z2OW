@@ -321,11 +321,12 @@ _z2k_ow_start_service_impl() {
     if command -v z2k_ow_migrate_pool_renumber >/dev/null 2>&1; then
         z2k_ow_migrate_pool_renumber || return 1
     fi
-    # p-86.2 changes autocircular keys to the domain's second-level scope.
-    # Merge and migrate persistent/fallback rows while the old nfqws2 instance
-    # is stopped, before the new procd instance can read state.tsv.
-    if command -v z2k_ow_migrate_sld_state >/dev/null 2>&1; then
-        z2k_ow_migrate_sld_state || return 1
+    # Переносим ключи хостов и голосовой пул до чтения state.tsv движком.
+    if command -v z2k_ow_migrate_host_state >/dev/null 2>&1; then
+        z2k_ow_migrate_host_state || return 1
+    fi
+    if command -v z2k_ow_migrate_voice_state >/dev/null 2>&1; then
+        z2k_ow_migrate_voice_state || return 1
     fi
 
     # core-ready снимаем ПЕРВЫМ: дальше — либо новый ready в самом конце,
