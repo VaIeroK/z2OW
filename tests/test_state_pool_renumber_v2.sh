@@ -71,11 +71,20 @@ _z2k_migrate_pool_renumber_v1
 _z2k_migrate_pool_renumber_v2
 check "chain v1 then v2: old 7 -> 14 -> 15"   quic    'old7.example|4'    15
 
-# Текущий пул p-87.7 содержит 20 плеч; v2 проверяется выше как историческая миграция.
+# Текущий пул содержит 20 стратегий. Выше проверен переход со старых номеров.
 ARGS=$(awk '/^\[quic_autocircular\]/{a=1;next} a && /^args=/{print;exit}' "$ROOT/quic_strats.ini")
 quic_max=$(printf '%s' "$ARGS" | grep -o ':strategy=[0-9]*' | sed 's/.*=//' | sort -n | tail -1)
-[ "$quic_max" = 20 ] && ok "p-87.7 quic pool has 20 arms" || no "p-87.7 quic pool has 20 arms (got $quic_max)"
-case "$ARGS" in *"blob=quic_google:repeats=11:strategy=1 "*"send:dir=out:strategy=1 "*"drop:dir=out:strategy=1 "*) ok "arm 1 matches the reference: google x11 + send + drop" ;; *) no "arm 1 matches the reference: google x11 + send + drop" ;; esac
+[ "$quic_max" = 20 ] && ok "в пуле QUIC 20 стратегий" || no "ожидалось 20 стратегий QUIC, последняя найденная: $quic_max"
+case "$ARGS" in
+    *"blob=quic_initial_www_google_com_2:repeats=4:strategy=1 "*"blob=quic_initial_www_google_com_3:repeats=1:strategy=1 "*"udplen:increment=32:min=1200:max=1300:strategy=1 "*)
+        ok "стратегия 1 использует два образца Google и ограниченное удлинение UDP" ;;
+    *) no "в стратегии 1 отсутствуют образцы Google или ограниченное удлинение UDP" ;;
+esac
+case "$ARGS" in
+    *"blob=quic_initial_www_google_com_2:repeats=2:strategy=18 "*"blob=quic_initial_www_google_com_3:repeats=1:strategy=18 "*"udplen:increment=32:min=1200:max=1300:strategy=18 "*)
+        ok "стратегия 18 использует два образца Google и ограниченное удлинение UDP" ;;
+    *) no "в стратегии 18 отсутствуют образцы Google или ограниченное удлинение UDP" ;;
+esac
 case "$ARGS" in *"blob=0x00:repeats=11:strategy=2 --lua-desync=send:payload=quic_initial:dir=out:strategy=2 --lua-desync=drop:payload=quic_initial:dir=out:strategy=2 "*) ok "arm 2 = zero fake x11 + send + drop" ;; *) no "arm 2 = zero fake x11 + send + drop" ;; esac
 case "$ARGS" in *"ipfrag_pos_udp=8:out_range=-n3:strategy=18"*) no "old arm 18 fragmentation removed" ;; *) ok "old arm 18 fragmentation removed" ;; esac
 case "$ARGS" in *"ipfrag_pos_udp=8:out_range=-n3:strategy=19"*) ok "p-87.7 reference fragmentation is arm 19" ;; *) no "p-87.7 reference fragmentation is arm 19" ;; esac
