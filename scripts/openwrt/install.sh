@@ -242,7 +242,7 @@ download_verified_artifact() {
     _download_tmp="${_destination}.download.$$"
     _download_sources="$_source_url"
     case "$_source_url" in
-        https://github.com/VaIeroK/z2OW/releases/download/*)
+        https://github.com/*/releases/download/*)
             _download_sources="$_download_sources https://ghproxy.net/$_source_url https://gh-proxy.com/$_source_url ${Z2K_OW_RELEASE_MIRRORS:-}"
             ;;
     esac
@@ -424,7 +424,7 @@ if [ "$_acceptance_source" = 1 ]; then
         || die "проверенный UPDATES.json содержит неверный URL архива"
 else
     [ "$_filename" = "$_expected_filename" ] \
-        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/VaIeroK/z2OW/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
+        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
         || die "проверенный UPDATES.json содержит неверный URL архива"
 fi
 printf '%s' "$_sha" | grep -Eq '^[0-9a-f]{64}$' \

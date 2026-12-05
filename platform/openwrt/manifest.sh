@@ -66,7 +66,7 @@ z2k_ow_manifest_select_artifact() {
     if [ -n "$_expected_url" ]; then
         [ "$_url" = "$_expected_url" ] || return 1
     else
-        printf '%s' "$_url" | grep -Eq '^https://github[.]com/VaIeroK/z2OW/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/[^/]+$' || return 1
+        printf '%s' "$_url" | grep -Eq '^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/[^/]+$' || return 1
         case "$_url" in */"$_filename") ;; *) return 1 ;; esac
     fi
 
