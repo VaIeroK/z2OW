@@ -424,6 +424,11 @@ export function renderCredits() {
           до заводских и поставить z2k заново, всё равно будет видно, кто здесь был.
         </p>
       </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор z2k</div>
+        <div class="credits-name">Jora</div>
+        <p class="desc">Спасибо за поддержку проекта z2k и проверок на роутерах перед выпуском.</p>
+      </div>
     </div>
   `;
 }
