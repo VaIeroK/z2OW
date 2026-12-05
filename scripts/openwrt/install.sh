@@ -191,7 +191,7 @@ BASE="https://raw.githubusercontent.com/VaIeroK/z2OW/main"
 # Здесь закреплены отпечатки доверенных ключей выпуска. При ротации сохраняйте
 # старые отпечатки: уже опубликованный релиз должен добавить следующий открытый
 # ключ в список доверенных ключей до того, как им подпишут новый релиз.
-BOOTSTRAP_TRUSTED_KEY_IDS="916b1459a03961d66af48ddb2165afbed3c0d7445f75c8b7c95adbb5fc044bae"
+BOOTSTRAP_TRUSTED_KEY_IDS="916b1459a03961d66af48ddb2165afbed3c0d7445f75c8b7c95adbb5fc044bae fa11503bd2de997726f3179b6838e3a244a847ad03ad1b0e478bb60be0ac609f"
 _manifest_override_set=${Z2KOW_MANIFEST_URL+x}
 _trust_override_set=${Z2KOW_TRUST_KEY+x}
 if [ "$_manifest_override_set" != "$_trust_override_set" ]; then
