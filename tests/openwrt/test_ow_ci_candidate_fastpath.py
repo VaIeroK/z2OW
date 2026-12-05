@@ -148,7 +148,7 @@ class CiCandidateFastPathTests(unittest.TestCase):
             json.dumps(upgrade_receipt), encoding="utf-8"
         )
 
-    def test_accepts_only_a_successful_same_repository_main_push_ci_run(self) -> None:
+    def test_accepts_only_a_successful_same_repository_main_ci_run(self) -> None:
         run = {
             "id": CI_RUN_ID,
             "event": "push",
@@ -161,6 +161,8 @@ class CiCandidateFastPathTests(unittest.TestCase):
         }
         jobs = [{"name": "OpenWrt full-payload release", "status": "completed", "conclusion": "success"}]
         self.assertEqual(verify_ci_run(run, jobs, SOURCE_SHA, CI_RUN_ID, "VaIeroK/z2OW"), run)
+        manual_run = {**run, "event": "workflow_dispatch"}
+        self.assertEqual(verify_ci_run(manual_run, jobs, SOURCE_SHA, CI_RUN_ID, "VaIeroK/z2OW"), manual_run)
         with self.assertRaises(FastPathVerificationError):
             verify_ci_run({**run, "event": "pull_request"}, jobs, SOURCE_SHA, CI_RUN_ID, "VaIeroK/z2OW")
         with self.assertRaises(FastPathVerificationError):

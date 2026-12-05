@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверить и подготовить hotfix-кандидат из доверенного push-CI."""
+"""Проверить и подготовить hotfix-кандидат из доверенного CI."""
 
 from __future__ import annotations
 
@@ -67,10 +67,14 @@ def verify_ci_run(
         raise FastPathVerificationError("source SHA должен быть полным lowercase SHA-1")
     if run.get("id") != run_id or run.get("head_sha") != source_sha:
         raise FastPathVerificationError("CI run не относится к запрошенному source SHA")
-    if (run.get("event"), run.get("head_branch"), run.get("path")) != ("push", "main", WORKFLOW_PATH):
-        raise FastPathVerificationError("кандидат должен происходить из push workflow ci.yml ветки main")
+    if (
+        run.get("event") not in {"push", "workflow_dispatch"}
+        or run.get("head_branch") != "main"
+        or run.get("path") != WORKFLOW_PATH
+    ):
+        raise FastPathVerificationError("кандидат должен происходить из CI workflow ci.yml ветки main")
     if (run.get("status"), run.get("conclusion")) != ("completed", "success"):
-        raise FastPathVerificationError("весь push-CI для source SHA должен завершиться успешно")
+        raise FastPathVerificationError("весь CI для source SHA должен завершиться успешно")
     head_repository = run.get("head_repository")
     if not isinstance(head_repository, dict) or head_repository.get("full_name") != repository:
         raise FastPathVerificationError("CI run должен происходить из основного репозитория, а не из fork")
