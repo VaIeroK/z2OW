@@ -7,7 +7,7 @@
 #      как provided-by-fork-tarball (zapret-lib / zapret-antidpi /
 #      zapret-auto / locked).
 #   2) Каждый blob=NAME (non-hex) reference в strats_new2.txt /
-#      lib/config_official.sh должен либо registered в S99zapret2.new
+#      lib/config_official.sh должен регистрироваться в OpenWrt OPT_BASE
 #      через --blob=NAME:@path, либо builtin (fake_default_*),
 #      либо lua-defined через tls_mod() в одном из подгружаемых файлов.
 #
@@ -128,13 +128,16 @@ printf "\n--- install completeness: blob coverage ---\n"
 
 # Collect every blob=NAME / seqovl_pattern=NAME reference (non-hex) from
 # operational config sources.
-BLOB_REFS=$( (cat lib/config_official.sh strats_new2.txt 2>/dev/null) \
+BLOB_REFS=$( (cat lib/config_official.sh strats_new2.txt quic_strats.ini 2>/dev/null) \
     | grep -oE '\b(blob|seqovl_pattern)=[a-zA-Z_][a-zA-Z_0-9]*' \
     | cut -d= -f2 \
     | sort -u | tr '\n' ' ')
 
-# Loaded by S99 via --blob=NAME:@path
-LOADED_BLOBS=$(grep -oE '\-\-blob=[a-zA-Z_0-9]+:@' "$S99" \
+# Регистрации из фактической команды запуска OpenWrt.
+LOADED_BLOBS=$(
+    . ./platform/openwrt/optbase.sh
+    Z2K_ZAPRET2_RUNTIME="$PWD" Z2K_LUA_DIR="$PWD/files/lua" Z2K_FAKE_DIR="$PWD/files/fake" \
+        z2k_ow_optbase | grep -oE '\-\-blob=[a-zA-Z_0-9]+:@' \
     | sed 's/^--blob=//;s/:@$//' | sort -u | tr '\n' ' ')
 
 # nfqws2 builtins
