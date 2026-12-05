@@ -95,7 +95,11 @@ def _release_url(source_sha: str, filename: str) -> str:
 def _technical_release_tag(url: object, filename: str) -> str | None:
     suffix = f"/{filename}"
     prefix = f"{RELEASE_BASE}/"
-    if not isinstance(url, str) or not url.startswith(prefix) or not url.endswith(suffix):
+    if (
+        not isinstance(url, str)
+        or url[: len(prefix)].casefold() != prefix.casefold()
+        or not url.endswith(suffix)
+    ):
         return None
     tag = url[len(prefix) : -len(suffix)]
     return tag if TECHNICAL_RELEASE_TAG_RE.fullmatch(tag) else None

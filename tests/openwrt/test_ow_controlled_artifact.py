@@ -122,6 +122,12 @@ class ControlledArtifactTests(unittest.TestCase):
             self.TECHNICAL_URL,
         )
 
+    def test_artifact_repository_url_matching_is_case_insensitive(self) -> None:
+        url = self.TECHNICAL_URL.replace("VaIeroK/z2OW", "vaierok/z2ow")
+        MODULE.attach_rootfs_artifact(self.manifest, self.artifact, url)
+
+        self.assertEqual(self.manifest["artifact"]["url"], url)
+
     def test_unsigned_candidate_uses_a_copy_without_replacing_the_published_artifact(self) -> None:
         source = self.root / "UPDATES.json"
         candidate = self.root / "candidate" / "UPDATES.json"
