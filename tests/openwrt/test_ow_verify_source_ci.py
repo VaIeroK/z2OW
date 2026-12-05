@@ -34,26 +34,26 @@ def run(**overrides: object) -> dict:
 
 
 class VerifySourceCiTests(unittest.TestCase):
-    def test_accepts_success_only_for_exact_main_push_ci(self) -> None:
+    def test_accepts_success_only_for_exact_main_ci(self) -> None:
         selected = select_successful_run([
             run(id=1, head_sha="f" * 40),
-            run(id=2, event="workflow_dispatch"),
+            run(id=2, event="workflow_dispatch", created_at="2026-10-04T12:05:00Z"),
             run(id=3, head_branch="feature"),
             run(id=4, path=".github/workflows/other.yml"),
             run(id=5, conclusion="failure"),
             run(id=6),
         ], SOURCE_SHA)
-        self.assertEqual(selected["id"], 6)
+        self.assertEqual(selected["id"], 2)
 
     def test_failed_or_in_progress_exact_run_is_not_success(self) -> None:
-        with self.assertRaisesRegex(VerificationError, "No successful normal push CI run"):
+        with self.assertRaisesRegex(VerificationError, "No successful CI run"):
             select_successful_run([
                 run(id=7, conclusion="failure"),
                 run(id=8, status="in_progress", conclusion=None),
             ], SOURCE_SHA)
 
     def test_missing_exact_sha_run_has_actionable_error(self) -> None:
-        with self.assertRaisesRegex(VerificationError, "Push this SHA to main"):
+        with self.assertRaisesRegex(VerificationError, "Run .github/workflows/ci.yml"):
             select_successful_run([run(head_sha="f" * 40)], SOURCE_SHA)
 
 

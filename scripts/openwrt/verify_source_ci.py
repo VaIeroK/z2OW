@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require a successful normal push CI run for an exact main source SHA."""
+"""Require successful CI for an exact main source SHA."""
 
 from __future__ import annotations
 
@@ -26,14 +26,14 @@ def select_successful_run(runs: list[dict], source_sha: str) -> dict:
         run
         for run in runs
         if run.get("head_sha") == source_sha
-        and run.get("event") == "push"
+        and run.get("event") in {"push", "workflow_dispatch"}
         and run.get("head_branch") == "main"
         and run.get("path", "").split("@", 1)[0] == CI_WORKFLOW_PATH
     ]
     if not exact_runs:
         raise VerificationError(
-            f"No normal push CI run was found for exact source SHA {source_sha} on main. "
-            "Push this SHA to main and wait for .github/workflows/ci.yml to finish."
+            f"No push or manually triggered CI run was found for exact source SHA {source_sha} on main. "
+            "Run .github/workflows/ci.yml for this main commit and wait for it to finish."
         )
 
     successful = [
@@ -46,7 +46,7 @@ def select_successful_run(runs: list[dict], source_sha: str) -> dict:
             for run in exact_runs
         )
         raise VerificationError(
-            f"No successful normal push CI run exists for exact source SHA {source_sha}: {outcomes}"
+            f"No successful CI run exists for exact source SHA {source_sha}: {outcomes}"
         )
 
     def created_key(run: dict) -> tuple[datetime, int]:
@@ -77,7 +77,6 @@ def fetch_workflow_runs(repository: str, source_sha: str, token: str) -> list[di
     query = urlencode({
         "head_sha": source_sha,
         "branch": "main",
-        "event": "push",
         "per_page": 100,
     })
     url = f"{API_ROOT}/repos/{repository}/actions/workflows/ci.yml/runs?{query}"
