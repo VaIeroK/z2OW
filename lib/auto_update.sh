@@ -22,7 +22,7 @@ Z2K_AU_REINSTALL_URL="${Z2K_AU_REINSTALL_URL:-${Z2K_AU_REPO_RAW}/z2k.sh}"
 # PLATFORM HOOK (allowlisted): корень repo отдельно от ветки — неизменяемым
 # ссылкам ($BASE/$TARGET_REF) нужен owner/name БЕЗ суффикса ветки, а выводить
 # одно из другого строковой хирургией хрупко. Keenetic: unset → necronicle
-# как раньше, побайтово. OpenWrt: задаёт env.sh (t0fox/z2ow).
+# как раньше, побайтово. OpenWrt: задаёт env.sh (репозиторий проекта).
 Z2K_AU_RAW_BASE="${Z2K_AU_RAW_BASE:-https://raw.githubusercontent.com/necronicle/z2k}"
 
 Z2K_AU_INSTALLED_TAG_FILE="${Z2K_AU_INSTALLED_TAG_FILE:-/opt/zapret2/.z2k-installed-tag}"

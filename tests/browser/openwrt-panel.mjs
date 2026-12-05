@@ -1918,7 +1918,7 @@ try {
     `${appearance}: the bottom collapse row remains in the visible rail`);
     assert.equal(await page.locator('#sidebar-collapse').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#nav .nav-external a').first().getAttribute('href'),
-      'https://github.com/t0fox/z2ow', `${appearance}: footer points to our repository`);
+      'https://github.com/VaIeroK/z2OW', `${appearance}: footer points to our repository`);
     assert.equal(await page.locator('#menu-shell.mm-ocd.mm-ocd--left > .mm-ocd__content > #nav').count(), 1,
       'navigation uses the observed Lolz off-canvas shell/content structure');
     assert.equal(await page.locator('#menu-shell > #menu-backdrop.mm-ocd__backdrop').count(), 1,

@@ -662,7 +662,7 @@ cat > "$T/controlled-UPDATES.json" <<'EOF'
   ],
   "artifact": {
     "filename": "openwrt-rootfs.tar.gz",
-    "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz",
+    "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz",
     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "size_bytes": 23
   }
@@ -787,7 +787,7 @@ manifest = json.load(open(path, encoding="utf-8"))
 manifest["artifacts"].pop("arm64", None)
 manifest["artifact"] = {
     "filename": "openwrt-rootfs.tar.gz",
-    "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
+    "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
     "sha256": "c" * 64,
     "size_bytes": 23,
 }

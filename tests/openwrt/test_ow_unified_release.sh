@@ -84,7 +84,7 @@ exit 37
 EOF_WGET_FAIL
 chmod 0755 "$T/download-failure-bin/wget"
 _download_error="$(PATH="$T/download-failure-bin:$PATH" \
-    z2k_ow_download 'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    z2k_ow_download 'https://github.com/VaIeroK/z2OW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/openwrt-rootfs-arm64.tar.gz.part" \
     79cd59af3d8596dc51ae8bfa926f2071679f1b4b67c3d8756a449ce6f2a479ef 14 2>&1)"
 _download_rc=$?
@@ -123,7 +123,7 @@ chmod 0755 "$T/mirror-bin/wget"
 _expected_sha=$(printf verified-data | sha256sum | awk '{print $1}')
 export Z2K_OW_DOWNLOAD_LOG="$T/download.log"
 if PATH="$T/mirror-bin:$PATH" z2k_ow_download \
-    'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    'https://github.com/VaIeroK/z2OW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/mirrored.tar.gz" "$_expected_sha" 13; then
     assert_eq "release downloader chooses the first independently verified mirror" "verified-data" "$(cat "$T/mirrored.tar.gz")"
     assert_contains "release downloader tries direct HTTPS first" "$Z2K_OW_DOWNLOAD_LOG" 'https://github.com/'
@@ -133,7 +133,7 @@ else
     _t_bad "release downloader should reach a digest-valid mirror"
 fi
 if PATH="$T/download-failure-bin:$PATH" z2k_ow_download \
-    'https://github.com/t0fox/z2ow/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
+    'https://github.com/VaIeroK/z2OW/releases/download/p-86.13/openwrt-rootfs-arm64.tar.gz' \
     "$T/all-sources-failed.tar.gz" "$_expected_sha" 13 >/dev/null 2>&1; then
     _t_bad "all release sources unavailable must fail"
 else
@@ -227,7 +227,7 @@ EOF_WARP_CONTROLLER
 }
 
 prepare_manifest() {
-    _artifact="$1"; _out="$2"; _url="${3:-https://github.com/t0fox/z2ow/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz}"; _sha=""; _size=""
+    _artifact="$1"; _out="$2"; _url="${3:-https://github.com/VaIeroK/z2OW/releases/download/openwrt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/openwrt-rootfs.tar.gz}"; _sha=""; _size=""
     _sha="$(sha256sum "$_artifact" | awk '{print $1}')"
     _size="$(wc -c < "$_artifact" | tr -d ' \t\r\n')"
     "$Z2K_TEST_PYTHON" -c 'import json,sys; p,a,o,sha,size,url=sys.argv[1:]; d=json.load(open(p,encoding="utf-8")); d.pop("artifacts",None); d["artifact"]={"filename":"openwrt-rootfs.tar.gz","url":url,"sha256":sha,"size_bytes":int(size)}; d["signing"]={"key_id":"0000000000000000000000000000000000000000000000000000000000000000"}; history=d.pop("history"); f=open(o,"w",encoding="utf-8"); f.write(json.dumps(d,ensure_ascii=False,indent=2)[:-1]+",\n  "+chr(34)+"history"+chr(34)+": [\n"); f.write(",\n".join("    "+json.dumps(entry,ensure_ascii=False,separators=(",",":")) for entry in history)); f.write("\n  ]\n}\n"); f.close()' \
@@ -456,7 +456,7 @@ make_artifact "$_hotfix_stage"
 printf 'hotfix payload\n' > "$_hotfix_stage/usr/lib/z2k/platform/openwrt/release.sh"
 tar -czf "$T/dist/openwrt-rootfs.tar.gz" -C "$_hotfix_stage" usr etc opt
 prepare_manifest "$T/dist/openwrt-rootfs.tar.gz" "$T/UPDATES.json" \
-    "https://github.com/t0fox/z2ow/releases/download/openwrt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/openwrt-rootfs.tar.gz"
+    "https://github.com/VaIeroK/z2OW/releases/download/openwrt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/openwrt-rootfs.tar.gz"
 _hotfix_sha="$(sha256sum "$T/dist/openwrt-rootfs.tar.gz" | awk '{print $1}')"
 _hotfix_decision="$(z2k_ow_release_decision "$T/UPDATES.json" "$SYS/etc/z2k/state/installed-release")"
 assert_eq "изменение SHA-256 архива без смены версии запускает обычное обновление" \

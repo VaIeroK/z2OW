@@ -117,20 +117,20 @@ case "$url" in
             cp "$Z2K_TEST_ARTIFACT" "$dest"
             printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null
         else cp "$Z2K_TEST_ARTIFACT" "$dest"; fi ;;
-    https://raw.githubusercontent.com/t0fox/z2ow/main/UPDATES.json\?*) exit 19 ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json\?*)
+    https://raw.githubusercontent.com/VaIeroK/z2OW/main/UPDATES.json\?*) exit 19 ;;
+    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json\?*)
         cp "$Z2K_TEST_PROD_MANIFEST" "$dest" ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig\?*)
+    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json.sig\?*)
         cp "$Z2K_TEST_PROD_SIGNATURE" "$dest" ;;
-    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*.pub)
+    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/scripts/openwrt/release-keys/*.pub)
         cp "$Z2K_TEST_PUBKEY" "$dest" ;;
-    https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
+    https://github.com/VaIeroK/z2OW/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest"
         if [ "${Z2K_TEST_PROD_BAD_DIRECT:-0}" = 1 ]; then printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null; fi ;;
-    https://ghproxy.net/https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
+    https://ghproxy.net/https://github.com/VaIeroK/z2OW/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest"
         printf '\001' | dd of="$dest" bs=1 seek=0 conv=notrunc 2>/dev/null ;;
-    https://gh-proxy.com/https://github.com/t0fox/z2ow/releases/download/*/openwrt-rootfs.tar.gz)
+    https://gh-proxy.com/https://github.com/VaIeroK/z2OW/releases/download/*/openwrt-rootfs.tar.gz)
         cp "$Z2K_TEST_ARTIFACT" "$dest" ;;
     *) echo "unexpected URL: $url" >&2; exit 19 ;;
 esac
@@ -200,7 +200,7 @@ assert_eq "bootstrap installs only required OpenWrt system dependencies" \
     "update
 add ca-bundle openssl-util jsonfilter curl" "$(cat "$T/apk.log" 2>/dev/null)"
 assert_not_contains "bootstrap contains no z2ow APK or feed installation" "$INSTALLER" 'z2k-(adapter|webpanel|zapret2-runtime|warp-runtime)|packages\.adb|repositories\.d|apk (add|del).*z2k'
-assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/t0fox/z2ow/main"'
+assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/VaIeroK/z2OW/main"'
 luci_fixture_assert_unchanged "$SYS" "$_luci_before" "fresh bootstrap preserves LuCI and uhttpd"
 
 # Несовместимая прошивка и нехватка памяти должны завершать проверку до apk,
@@ -278,7 +278,7 @@ python3 - "$T/UPDATES.json" "$T/UPDATES.production.json" <<'PY'
 import json,sys
 source,destination=sys.argv[1:]
 value=json.load(open(source,encoding="utf-8"))
-value["artifact"]["url"]="https://github.com/t0fox/z2ow/releases/download/openwrt-42e4dfa791bf53314fecbc75919df50fa6739088/openwrt-rootfs.tar.gz"
+value["artifact"]["url"]="https://github.com/VaIeroK/z2OW/releases/download/openwrt-42e4dfa791bf53314fecbc75919df50fa6739088/openwrt-rootfs.tar.gz"
 with open(destination,"w",encoding="utf-8") as stream:
     json.dump(value,stream,separators=(",",":"))
 PY
@@ -297,10 +297,10 @@ else
     _t_bad "production bootstrap should verify CDN metadata and fall through bad artifact mirrors: $(cat "$T/mirror-out")"
 fi
 assert_eq "verified mirror bootstrap enters install_release" r-87 "$(cat "$T/install-call" 2>/dev/null)"
-assert_contains "bootstrap retries signed manifest through jsDelivr" "$T/wget.log" 'https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json'
+assert_contains "bootstrap retries signed manifest through jsDelivr" "$T/wget.log" 'https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json'
 assert_contains "установщик сообщает об использовании резервного зеркала" \
     "$T/mirror-out" "использую резервное зеркало"
-assert_contains "artifact downloader tries direct GitHub first" "$T/wget.log" 'https://github.com/t0fox/z2ow/releases/download/'
+assert_contains "artifact downloader tries direct GitHub first" "$T/wget.log" 'https://github.com/VaIeroK/z2OW/releases/download/'
 assert_contains "artifact downloader rejects first wrong mirror" "$T/wget.log" 'https://ghproxy.net/https://github.com/'
 assert_contains "artifact downloader reaches second mirror" "$T/wget.log" 'https://gh-proxy.com/https://github.com/'
 

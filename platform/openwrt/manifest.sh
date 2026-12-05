@@ -66,7 +66,7 @@ z2k_ow_manifest_select_artifact() {
     if [ -n "$_expected_url" ]; then
         [ "$_url" = "$_expected_url" ] || return 1
     else
-        printf '%s' "$_url" | grep -Eq '^https://github[.]com/t0fox/(z2ow|z2kOW)/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/[^/]+$' || return 1
+        printf '%s' "$_url" | grep -Eq '^https://github[.]com/VaIeroK/z2OW/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/[^/]+$' || return 1
         case "$_url" in */"$_filename") ;; *) return 1 ;; esac
     fi
 
@@ -142,7 +142,7 @@ z2k_ow_manifest_prepare_production() {
     rm -f "$_out" "$_sig"
     command -v au_fetch_pair >/dev/null 2>&1 || return 1
     command -v au_manifest_verify >/dev/null 2>&1 || return 1
-    _base="${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/t0fox/z2ow/main}"
+    _base="${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/VaIeroK/z2OW/main}"
     au_fetch_pair "$_base/UPDATES.json" "$_base/UPDATES.json.sig" "$_out" "$_sig" || {
         echo "z2k-openwrt: не удалось получить UPDATES.json и его подпись" >&2
         rm -f "$_out" "$_sig"

@@ -41,12 +41,12 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
                 return Response(200, b"[]")
             return Response(200, b'{"enabled":true,"enforced_by_owner":false}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(len(calls), 2)
-        self.assertTrue(calls[0].endswith("/repos/t0fox/z2ow/keys?per_page=1"))
-        self.assertTrue(calls[1].endswith("/repos/t0fox/z2ow/immutable-releases"))
+        self.assertTrue(calls[0].endswith("/repos/VaIeroK/z2OW/keys?per_page=1"))
+        self.assertTrue(calls[1].endswith("/repos/VaIeroK/z2OW/immutable-releases"))
         self.assertIn("enabled=true", result.message)
         self.assertIn('"enforced_by_owner":false', result.message)
         self.assertIn("/keys?per_page=1 (HTTP 200)", result.message)
@@ -55,7 +55,7 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
         def open_request(_request, timeout=0):
             return Response(403, b'{"message":"Resource not accessible by integration"}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("Administration: read", result.message)
@@ -65,7 +65,7 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
         def open_request(_request, timeout=0):
             return Response(404, b'{"message":"Not Found"}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("Administration: read", result.message)
@@ -77,7 +77,7 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
                 return Response(200, b"[]")
             return Response(404, b'{"message":"Not Found"}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("404", result.message)
@@ -90,7 +90,7 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
                 return Response(200, b"[]")
             return Response(200, b'{"enabled":false,"enforced_by_owner":false}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("enabled=false", result.message)
@@ -102,7 +102,7 @@ class ImmutableReleaseCheckTests(unittest.TestCase):
                 return Response(200, b"[]")
             return Response(500, b'{"message":"internal error"}')
 
-        result = CHECK.check_immutable_releases("t0fox/z2ow", "test-token", open_request)
+        result = CHECK.check_immutable_releases("VaIeroK/z2OW", "test-token", open_request)
 
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn("HTTP 500", result.message)

@@ -13,7 +13,7 @@ case "${1:-}" in
     help|-h|--help)
         cat <<'EOF'
 Установка z2ow на OpenWrt:
-  wget -qO- https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh | sh
+  wget -qO- https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh | sh
 
 После установки: z2ow {install|update|status|version|diag|uninstall}
 EOF
@@ -38,6 +38,6 @@ TMP_DIR="${TMPDIR:-/tmp}/z2ow-bootstrap.$$"
 (umask 077 && mkdir "$TMP_DIR") || { echo "z2ow.sh: не удалось создать временный каталог" >&2; exit 1; }
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 INSTALLER="$TMP_DIR/install.sh"
-INSTALLER_URL="https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh"
+INSTALLER_URL="https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh"
 download "$INSTALLER_URL" "$INSTALLER" || { echo "z2ow.sh: canonical installer download failed" >&2; exit 1; }
 sh "$INSTALLER" "$@"

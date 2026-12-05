@@ -64,7 +64,7 @@ python3 - "$AU_MANIFEST_CACHE" <<'PY'
 import json, pathlib, sys
 path = pathlib.Path(sys.argv[1])
 manifest = json.loads(path.read_text())
-base = 'https://github.com/t0fox/z2ow/releases/download/openwrt-' + 'a' * 40 + '/'
+base = 'https://github.com/VaIeroK/z2OW/releases/download/openwrt-' + 'a' * 40 + '/'
 manifest.pop('artifact', None)
 manifest['artifacts'] = {
     'arm64': {

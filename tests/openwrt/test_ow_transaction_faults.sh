@@ -62,7 +62,7 @@ d.pop("artifact", None)
 d["artifacts"] = {
     arch: {
         "filename": f"openwrt-rootfs-{arch}.tar.gz",
-        "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
+        "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
         "sha256": sha if arch == "arm64" else "e" * 64,
         "size_bytes": int(size),
         "unpacked_size_bytes": 4096,

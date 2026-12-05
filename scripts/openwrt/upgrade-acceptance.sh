@@ -34,11 +34,10 @@ if record is None:
 if not isinstance(record, dict):
     raise SystemExit(f"в предыдущем подписанном манифесте нет архива OpenWrt для {arch}")
 url, sha, size, name = (record.get("url"), record.get("sha256"), record.get("size_bytes"), record.get("filename"))
-release_bases = (
-    "https://github.com/t0fox/z2ow/releases/download/",
-    "https://github.com/t0fox/z2kOW/releases/download/",
-)
-if not isinstance(url, str) or not url.startswith(release_bases):
+if not isinstance(url, str) or not re.fullmatch(
+    r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs(?:-[a-z0-9_]+)?\.tar\.gz",
+    url,
+):
     raise SystemExit("URL предыдущего архива не является контролируемым ресурсом релиза GitHub")
 if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
     raise SystemExit("неверный формат SHA-256 предыдущего архива")

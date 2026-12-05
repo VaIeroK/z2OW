@@ -54,11 +54,11 @@ _run_manifest_case() {
                         cp "$T/test.pub" "$2" ;;
                     https://origin.invalid/z2ow/main/UPDATES.json.sig*)
                         if [ "$MODE" = fresh ]; then cp "$T/origin.sig" "$2"; else cp "$T/invalid.sig" "$2"; fi ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json|https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json\?*)
+                    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json|https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json\?*)
                         cp "$T/mirror.json" "$2" ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/scripts/openwrt/release-keys/*)
+                    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/scripts/openwrt/release-keys/*)
                         cp "$T/test.pub" "$2" ;;
-                    https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig*)
+                    https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json.sig*)
                         if [ "$MODE" = reject ]; then cp "$T/invalid.sig" "$2"; else cp "$T/mirror.sig" "$2"; fi ;;
                     *) return 1 ;;
                 esac
@@ -76,7 +76,7 @@ fi
 assert_eq "в выбранном манифесте байты подписанного зеркала" \
     "$(cat "$T/mirror.json")" "$(cat "$T/mirror/UPDATES.json")"
 assert_contains "манифест привязан к подтверждённому зеркалу" \
-    "$T/mirror/sources.log" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main/UPDATES.json.sig"
+    "$T/mirror/sources.log" "https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main/UPDATES.json.sig"
 
 if _run_manifest_case fresh; then
     _t_ok "принят подписанный манифест основного источника"

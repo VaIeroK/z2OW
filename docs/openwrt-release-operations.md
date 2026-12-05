@@ -18,13 +18,13 @@
 Подключитесь к роутеру через SSH от `root`:
 
 ~~~sh
-wget -qO- https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh | sh
 ~~~
 
 Либо, если уже установлен `curl`:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh | sh
 ~~~
 
 Bootstrap `scripts/openwrt/install.sh` проверяет совместимость и ресурсы, устанавливает нужные системные зависимости, получает контролируемый `UPDATES.json` и его подпись, проверяет Ed25519, выбирает **архив своей архитектуры**, проверяет размер и SHA-256, затем вызывает общую транзакцию `install_release(tag)`.

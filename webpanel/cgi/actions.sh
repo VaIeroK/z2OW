@@ -3905,7 +3905,7 @@ update_refresh_manifest() {
                 return 1
             fi
         fi
-        url="${Z2K_AU_MANIFEST_URL:-${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/t0fox/z2ow/main}/UPDATES.json}"
+        url="${Z2K_AU_MANIFEST_URL:-${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/VaIeroK/z2OW/main}/UPDATES.json}"
         tmp="${AU_MANIFEST_CACHE}.new.$$"
         sig="${tmp}.sig"
         authority_tmp="${authority_file}.new.$$"

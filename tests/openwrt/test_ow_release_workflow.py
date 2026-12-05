@@ -443,8 +443,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("raw.githubusercontent.com/$REPOSITORY/main", publisher)
         self.assertIn("scripts/openwrt/check_immutable_releases.py", publisher)
         self.assertIn("git -C \"$ROOT\" add -- UPDATES.json UPDATES.json.sig", publisher)
-        self.assertIn('git -C "$ROOT" config user.name "t0fox"', publisher)
-        self.assertIn('git -C "$ROOT" config user.email "t0fox@yandex.ru"', publisher)
+        self.assertIn('git -C "$ROOT" config user.name "z2ow-release[bot]"', publisher)
+        self.assertIn('git -C "$ROOT" config user.email "41898282+github-actions[bot]@users.noreply.github.com"', publisher)
         self.assertNotRegex(workflow, r"(?i)z2k-(?:adapter|webpanel|zapret2-runtime|warp-runtime).*\.apk")
 
     def test_artifact_release_uses_internal_source_commit_tag_without_changing_user_version(self) -> None:
@@ -465,10 +465,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_unsigned_candidate_builder_binds_artifact_url_to_source_commit(self) -> None:
         workflow = (ROOT / ".github/workflows/release-openwrt.yml").read_text(encoding="utf-8")
         self.assertIn("--source-sha", workflow)
-        # GitHub передаёт t0fox/z2OW, а манифест использует каноническое имя z2ow.
+        # URL архива привязан к репозиторию, где запущена сборка.
         self.assertIn("{repository.lower()}/releases/download/openwrt-{source_sha}/", workflow)
         publisher = (ROOT / "scripts/openwrt/publish_release.sh").read_text(encoding="utf-8")
-        self.assertIn('[[ "${REPOSITORY,,}" == "t0fox/z2ow" ]]', publisher)
+        self.assertIn('[[ "${REPOSITORY,,}" == "vaierok/z2ow" ]]', publisher)
 
     def test_public_artifact_verification_keeps_the_canonical_filename(self) -> None:
         publisher = (ROOT / "scripts/openwrt/publish_release.sh").read_text(encoding="utf-8")

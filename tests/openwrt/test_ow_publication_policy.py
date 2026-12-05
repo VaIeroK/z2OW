@@ -49,7 +49,7 @@ def controlled_manifest() -> dict[str, object]:
         "history": [{"v": "r-86.5", "desc": "Исправлена маршрутизация WARP."}],
         "artifact": {
             "filename": "openwrt-rootfs.tar.gz",
-            "url": f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_A}/openwrt-rootfs.tar.gz",
+            "url": f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_A}/openwrt-rootfs.tar.gz",
             "sha256": "f" * 64,
             "size_bytes": 123,
         },
@@ -152,7 +152,7 @@ class PublicationPolicyTests(unittest.TestCase):
             CONTROLLED.attach_rootfs_artifact(
                 (unsigned := json.loads(candidate.read_text(encoding="utf-8"))),
                 artifact,
-                f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_B}/openwrt-rootfs.tar.gz",
+                f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_B}/openwrt-rootfs.tar.gz",
             )
             self.assertEqual((unsigned["current"], unsigned["seq"]), ("r-86.5", 141))
             self.assertIn(f"openwrt-{SOURCE_B}", unsigned["artifact"]["url"])
@@ -313,14 +313,14 @@ class PublicationPolicyTests(unittest.TestCase):
         published = controlled_manifest()
         published["artifact"] = {
             **published["artifact"],
-            "url": f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_B}/openwrt-rootfs.tar.gz",
+            "url": f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_B}/openwrt-rootfs.tar.gz",
         }
         self.assertEqual(MODULE.production_manifest_state(published, candidate), "published")
 
         stale = controlled_manifest()
         stale["artifact"] = {
             **stale["artifact"],
-            "url": f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs.tar.gz",
+            "url": f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs.tar.gz",
         }
         with self.assertRaisesRegex(ValueError, "advanced beyond the candidate baseline"):
             MODULE.production_manifest_state(stale, candidate)
@@ -334,7 +334,7 @@ class PublicationPolicyTests(unittest.TestCase):
         per_arch["artifacts"] = {
             arch: {
                 "filename": f"openwrt-rootfs-{arch}.tar.gz",
-                "url": f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{SOURCE_A}/openwrt-rootfs-{arch}.tar.gz",
+                "url": f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_A}/openwrt-rootfs-{arch}.tar.gz",
                 "sha256": "f" * 64,
                 "size_bytes": 123,
                 "unpacked_size_bytes": 456,
@@ -348,7 +348,7 @@ class PublicationPolicyTests(unittest.TestCase):
         # явно не перестанут поддерживать такие установленные версии.
         per_arch["artifact"] = {
             "filename": "openwrt-rootfs.tar.gz",
-            "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + SOURCE_A + "/openwrt-rootfs.tar.gz",
+            "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + SOURCE_A + "/openwrt-rootfs.tar.gz",
             "sha256": "a" * 64,
             "size_bytes": 123,
         }
@@ -366,7 +366,7 @@ class PublicationPolicyTests(unittest.TestCase):
         manifest["artifacts"] = {
             arch: {
                 "filename": f"openwrt-rootfs-{arch}.tar.gz",
-                "url": f"https://github.com/t0fox/z2ow/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs-{arch}.tar.gz",
+                "url": f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{SOURCE_C}/openwrt-rootfs-{arch}.tar.gz",
                 "sha256": "f" * 64,
                 "size_bytes": 123,
                 "unpacked_size_bytes": 456,
@@ -503,7 +503,7 @@ class PublicationPolicyTests(unittest.TestCase):
 
             manifest = controlled_manifest()
             manifest["artifact"]["url"] = (
-                f"https://github.com/t0fox/z2kOW/releases/download/openwrt-{previous_sha}/openwrt-rootfs.tar.gz"
+                f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{previous_sha}/openwrt-rootfs.tar.gz"
             )
             notes = MODULE.hotfix_release_notes(repository, manifest, source_sha)
 

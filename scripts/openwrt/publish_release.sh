@@ -19,7 +19,7 @@ SIGNATURE="$CANDIDATE/UPDATES.json.sig"
 TECHNICAL_NOTES="$CANDIDATE/technical-release-notes.md"
 PRODUCT_NOTES="$CANDIDATE/product-release-notes.md"
 
-[[ "${REPOSITORY,,}" == "t0fox/z2ow" ]]
+[[ "${REPOSITORY,,}" == "vaierok/z2ow" ]]
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ "$TECHNICAL_TAG" == "openwrt-$SOURCE_SHA" ]]
 [[ "$OPERATION" == "hotfix" || "$OPERATION" == "upstream-release" ]]
@@ -230,8 +230,8 @@ if [[ "$manifest_state" == baseline ]]; then
     cp "$SIGNATURE" "$ROOT/UPDATES.json.sig"
     git -C "$ROOT" add -- UPDATES.json UPDATES.json.sig
     if ! git -C "$ROOT" diff --cached --quiet; then
-        git -C "$ROOT" config user.name "t0fox"
-        git -C "$ROOT" config user.email "t0fox@yandex.ru"
+        git -C "$ROOT" config user.name "z2ow-release[bot]"
+        git -C "$ROOT" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         if [[ -n "$PRODUCT_TAG" ]]; then
             git -C "$ROOT" commit -m "release(openwrt): $PRODUCT_TAG"
         else

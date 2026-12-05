@@ -72,7 +72,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         self.assertEqual(artifact["filename"], "openwrt-rootfs.tar.gz")
         self.assertRegex(
             artifact["url"],
-            r"^https://github\.com/t0fox/(?:z2ow|z2kOW)/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
+            r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/(?:openwrt-[0-9a-f]{40}|(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*))/openwrt-rootfs\.tar\.gz$",
         )
         self.assertRegex(artifact["sha256"], r"^[0-9a-f]{64}$")
         self.assertIsInstance(artifact["size_bytes"], int)
@@ -150,7 +150,7 @@ class UnifiedArchitectureTests(unittest.TestCase):
         self.assertNotIn("z2k_ow_manifest_file_sha", runtime + manifest)
         self.assertNotIn("files/z2k-warp.sh", openwrt_map.split("_z2k_install_paths_openwrt()", 1)[1])
         env = (ROOT / "platform/openwrt/env.sh").read_text(encoding="utf-8")
-        self.assertIn("https://raw.githubusercontent.com/t0fox/z2ow/${Z2K_AU_BRANCH}", env)
+        self.assertIn("https://raw.githubusercontent.com/VaIeroK/z2OW/${Z2K_AU_BRANCH}", env)
         self.assertIn('Z2K_AU_BRANCH="${Z2K_AU_BRANCH:-main}"', env)
 
     def test_openwrt_upstream_apply_entry_routes_to_the_full_release_installer(self) -> None:

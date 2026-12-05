@@ -45,9 +45,9 @@ assert_eq "Instagram/WhatsApp dnsmasq include is persistent state" "$T/etc/state
 
 # §15: manifest repo == payload repo — один origin везде, без necronicle
 assert_eq "BRANCH production" "main" "$Z2K_AU_BRANCH"
-assert_eq "REPO_RAW origin" "https://raw.githubusercontent.com/t0fox/z2ow/main" "$Z2K_AU_REPO_RAW"
-assert_eq "RAW_BASE origin" "https://raw.githubusercontent.com/t0fox/z2ow" "$Z2K_AU_RAW_BASE"
-assert_eq "GITHUB_RAW origin" "https://raw.githubusercontent.com/t0fox/z2ow/main" "$GITHUB_RAW"
+assert_eq "REPO_RAW origin" "https://raw.githubusercontent.com/VaIeroK/z2OW/main" "$Z2K_AU_REPO_RAW"
+assert_eq "RAW_BASE origin" "https://raw.githubusercontent.com/VaIeroK/z2OW" "$Z2K_AU_RAW_BASE"
+assert_eq "GITHUB_RAW origin" "https://raw.githubusercontent.com/VaIeroK/z2OW/main" "$GITHUB_RAW"
 case "$Z2K_AU_REPO_RAW $Z2K_AU_RAW_BASE $GITHUB_RAW" in
     *necronicle*) _t_bad "канал ссылается на necronicle" ;;
     *) _t_ok ;;

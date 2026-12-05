@@ -47,7 +47,7 @@ def create_candidate(root: Path) -> tuple[Path, Path, dict[str, str], str]:
         path = write_archive(name, f"payload-{arch}".encode())
         records[arch] = {
             "filename": name,
-            "url": f"https://github.com/t0fox/z2kOW/releases/download/{release_tag}/{name}",
+            "url": f"https://github.com/VaIeroK/z2OW/releases/download/{release_tag}/{name}",
             "sha256": asset_hashes[name],
             "size_bytes": path.stat().st_size,
             "unpacked_size_bytes": len(f"payload-{arch}".encode()),
@@ -63,7 +63,7 @@ def create_candidate(root: Path) -> tuple[Path, Path, dict[str, str], str]:
         "artifacts": records,
         "artifact": {
             "filename": legacy_name,
-            "url": f"https://github.com/t0fox/z2kOW/releases/download/{release_tag}/{legacy_name}",
+            "url": f"https://github.com/VaIeroK/z2OW/releases/download/{release_tag}/{legacy_name}",
             "sha256": asset_hashes[legacy_name],
             "size_bytes": legacy.stat().st_size,
         },

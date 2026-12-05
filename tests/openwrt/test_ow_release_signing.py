@@ -86,7 +86,7 @@ class ReleaseSigningTests(unittest.TestCase):
             unpacked = sum(member.size for member in archive.getmembers() if member.isfile())
         return {
             "filename": filename,
-            "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + f"/{filename}",
+            "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + "a" * 40 + f"/{filename}",
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "size_bytes": path.stat().st_size,
             "unpacked_size_bytes": unpacked,
@@ -119,7 +119,7 @@ class ReleaseSigningTests(unittest.TestCase):
                 "history": [{"v": "p-86.13", "type": "reinstall", "ts": "2026-10-02T00:00:00Z"}],
                 "artifact": {
                     "filename": self.artifact.name,
-                    "url": "https://github.com/t0fox/z2kOW/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
+                    "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
                     "sha256": hashlib.sha256(self.artifact.read_bytes()).hexdigest(),
                     "size_bytes": self.artifact.stat().st_size,
                 },
@@ -272,7 +272,7 @@ class ReleaseSigningTests(unittest.TestCase):
                     self.assertEqual(record["filename"], f"openwrt-rootfs-{arch}.tar.gz")
                     self.assertEqual(
                         record["url"],
-                        f"https://github.com/t0fox/z2ow/releases/download/openwrt-{source_sha}/{record['filename']}",
+                        f"https://github.com/VaIeroK/z2OW/releases/download/openwrt-{source_sha}/{record['filename']}",
                     )
                     self.assertEqual(record["size_bytes"], (artifact_dir / record["filename"]).stat().st_size)
                     self.assertEqual(len(record["sha256"]), 64)

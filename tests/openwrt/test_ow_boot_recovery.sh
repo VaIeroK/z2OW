@@ -59,7 +59,7 @@ manifest["artifacts"] = {}
 for arch in ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64"):
     manifest["artifacts"][arch] = {
         "filename": f"openwrt-rootfs-{arch}.tar.gz",
-        "url": "https://github.com/t0fox/z2ow/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
+        "url": "https://github.com/VaIeroK/z2OW/releases/download/openwrt-" + "a" * 40 + f"/openwrt-rootfs-{arch}.tar.gz",
         "sha256": hashlib.sha256(f"archive:{arch}".encode()).hexdigest(),
         "size_bytes": 1024,
         "unpacked_size_bytes": 8192,

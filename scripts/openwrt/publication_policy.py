@@ -16,10 +16,8 @@ from typing import Any
 PRODUCT_TAG_RE = re.compile(r"(?:p-[0-9]+(?:\.[0-9]+)+|r-[0-9]+(?:\.[0-9]+)*)\Z")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 TECHNICAL_TAG_RE = re.compile(r"openwrt-([0-9a-f]{40})\Z")
-RELEASE_BASES = (
-    "https://github.com/t0fox/z2ow/releases/download/",
-    "https://github.com/t0fox/z2kOW/releases/download/",
-)
+RELEASE_REPOSITORY = "VaIeroK/z2OW"
+RELEASE_BASES = (f"https://github.com/{RELEASE_REPOSITORY}/releases/download/",)
 ARTIFACT_NAME = "openwrt-rootfs.tar.gz"
 UPSTREAM_BRANCH = "z2k-enhanced"
 ARCHITECTURES = ("arm64", "arm", "x86_64", "x86", "mips", "mipsel", "riscv64")
@@ -116,17 +114,13 @@ def previous_payload_source_sha(manifest: dict[str, Any]) -> str:
     url = selected.get("url") if isinstance(selected, dict) else None
     if not isinstance(url, str) or not url.endswith(suffix):
         raise ValueError("production artifact URL is not a controlled OpenWrt technical release")
-    prefix = next((base for base in RELEASE_BASES if url.startswith(base)), "")
-    if not prefix:
-        raise ValueError("production artifact URL is not a controlled OpenWrt technical release")
-    tag = url[len(prefix) : -len(suffix)]
-    match = TECHNICAL_TAG_RE.fullmatch(tag)
+    match = re.fullmatch(
+        r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/(openwrt-[0-9a-f]{40})/[^/]+",
+        url,
+    )
     if not match:
-        raise ValueError("production artifact URL must use openwrt-<full-source-sha>")
-    expected = f"{prefix}{tag}{suffix}"
-    if url != expected:
-        raise ValueError("production artifact URL is not canonical")
-    return match.group(1)
+        raise ValueError("production artifact URL is not a controlled OpenWrt technical release")
+    return match.group(1)[len("openwrt-"):]
 
 
 def migration_fallback_required(production_manifest: dict[str, Any]) -> bool:

@@ -48,7 +48,7 @@ import json, sys
 src, dst, sha, size = sys.argv[1:]
 d = json.load(open(src, encoding="utf-8"))
 d.pop("artifacts", None)
-d["artifact"] = {"filename":"openwrt-rootfs.tar.gz", "url":"https://github.com/t0fox/z2ow/releases/download/openwrt-"+"a"*40+"/openwrt-rootfs.tar.gz", "sha256":sha, "size_bytes":int(size)}
+d["artifact"] = {"filename":"openwrt-rootfs.tar.gz", "url":"https://github.com/VaIeroK/z2OW/releases/download/openwrt-"+"a"*40+"/openwrt-rootfs.tar.gz", "sha256":sha, "size_bytes":int(size)}
 d["signing"] = {"key_id":"0"*64}
 open(dst,"w",encoding="utf-8").write(json.dumps(d))
 PY

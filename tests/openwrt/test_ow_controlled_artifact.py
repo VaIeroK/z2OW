@@ -21,7 +21,7 @@ if MODULE_PATH.exists():
 
 class ControlledArtifactTests(unittest.TestCase):
     TECHNICAL_URL = (
-        "https://github.com/t0fox/z2kOW/releases/download/openwrt-"
+        "https://github.com/VaIeroK/z2OW/releases/download/openwrt-"
         + "a" * 40
         + "/openwrt-rootfs.tar.gz"
     )
@@ -185,9 +185,9 @@ class ControlledArtifactTests(unittest.TestCase):
 
     def test_artifact_must_use_a_full_sha_technical_release_tag(self) -> None:
         urls = (
-            "https://github.com/t0fox/z2kOW/releases/download/p-86.13/openwrt-rootfs.tar.gz",
+            "https://github.com/VaIeroK/z2OW/releases/download/p-86.13/openwrt-rootfs.tar.gz",
             "https://github.com/other/repo/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
-            "https://github.com/t0fox/z2kOW/releases/download/openwrt-abcdef/openwrt-rootfs.tar.gz",
+            "https://github.com/VaIeroK/z2OW/releases/download/openwrt-abcdef/openwrt-rootfs.tar.gz",
             "https://example.com/releases/download/openwrt-" + "a" * 40 + "/openwrt-rootfs.tar.gz",
         )
         for url in urls:

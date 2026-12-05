@@ -187,7 +187,7 @@ else
 fi
 export Z2K_PACKAGE_MANAGER
 
-BASE="https://raw.githubusercontent.com/t0fox/z2ow/main"
+BASE="https://raw.githubusercontent.com/VaIeroK/z2OW/main"
 # Здесь закреплены отпечатки доверенных ключей выпуска. При ротации сохраняйте
 # старые отпечатки: уже опубликованный релиз должен добавить следующий открытый
 # ключ в список доверенных ключей до того, как им подпишут новый релиз.
@@ -242,7 +242,7 @@ download_verified_artifact() {
     _download_tmp="${_destination}.download.$$"
     _download_sources="$_source_url"
     case "$_source_url" in
-        https://github.com/t0fox/z2ow/releases/download/*|https://github.com/t0fox/z2kOW/releases/download/*)
+        https://github.com/VaIeroK/z2OW/releases/download/*)
             _download_sources="$_download_sources https://ghproxy.net/$_source_url https://gh-proxy.com/$_source_url ${Z2K_OW_RELEASE_MIRRORS:-}"
             ;;
     esac
@@ -318,7 +318,7 @@ fetch_verified_manifest() {
     # CDN может хранить предыдущий подписанный выпуск. Сначала запросить
     # обе части пары из main с одним параметром обхода кеша.
     _manifest_query="?z2kcb=$(date +%s)-$$"
-    for _manifest_base in "$BASE" "https://cdn.jsdelivr.net/gh/t0fox/z2ow@main"; do
+    for _manifest_base in "$BASE" "https://cdn.jsdelivr.net/gh/VaIeroK/z2OW@main"; do
         _candidate_manifest="$TMP/UPDATES.candidate.json"
         _candidate_signature="$_candidate_manifest.sig"
         _candidate_pubkey="$_candidate_manifest.pub"
@@ -424,7 +424,7 @@ if [ "$_acceptance_source" = 1 ]; then
         || die "проверенный UPDATES.json содержит неверный URL архива"
 else
     [ "$_filename" = "$_expected_filename" ] \
-        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/t0fox/(z2ow|z2kOW)/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
+        && printf '%s' "$_url" | grep -Eq "^https://github[.]com/VaIeroK/z2OW/releases/download/(openwrt-[0-9a-f]{40}|(p-[0-9]+([.][0-9]+)+|r-[0-9]+([.][0-9]+)*))/$_expected_filename_escaped\$" \
         || die "проверенный UPDATES.json содержит неверный URL архива"
 fi
 printf '%s' "$_sha" | grep -Eq '^[0-9a-f]{64}$' \

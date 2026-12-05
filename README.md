@@ -2,7 +2,7 @@
 
 **z2ow** — адаптация [z2k](https://github.com/necronicle/z2k) для роутеров OpenWrt. Проект объединяет движок nfqws2, автоматический подбор стратегий, локальную веб-панель и диагностику. У z2ow собственные релизы, интеграция с OpenWrt и поддержка через репозиторий проекта.
 
-[Выпуски](https://github.com/t0fox/z2ow/releases) · [Сообщить о проблеме](https://github.com/t0fox/z2ow/issues) · [Руководство пользователя](docs/user-guide.md)
+[Выпуски](https://github.com/VaIeroK/z2OW/releases) · [Сообщить о проблеме](https://github.com/VaIeroK/z2OW/issues) · [Руководство пользователя](docs/user-guide.md)
 
 - [Возможности](#возможности)
 - [Перед установкой](#перед-установкой)
@@ -52,7 +52,7 @@ OpenWrt-слой использует `procd`, `fw4`/nftables, UCI, ubus и neti
 Подключитесь к роутеру по SSH от `root` и запустите установщик:
 
 ```sh
-wget -qO /tmp/z2ow-install.sh https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh &&
+wget -qO /tmp/z2ow-install.sh https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh &&
 sh /tmp/z2ow-install.sh
 ```
 
@@ -60,7 +60,7 @@ sh /tmp/z2ow-install.sh
 <summary>Вариант с curl</summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/t0fox/z2ow/main/scripts/openwrt/install.sh -o /tmp/z2ow-install.sh &&
+curl -fsSL https://raw.githubusercontent.com/VaIeroK/z2OW/main/scripts/openwrt/install.sh -o /tmp/z2ow-install.sh &&
 sh /tmp/z2ow-install.sh
 ```
 
@@ -119,7 +119,7 @@ netsh interface tcp set global timestamps=enabled
 z2ow diag --report > /tmp/z2ow-diag.txt
 ```
 
-При обращении укажите модель роутера, версию OpenWrt, выпуск z2ow и шаги, на которых воспроизводится проблема. Перед публикацией отчёта проверьте, какие данные он содержит. [Трекер z2ow](https://github.com/t0fox/z2ow/issues)
+При обращении укажите модель роутера, версию OpenWrt, выпуск z2ow и шаги, на которых воспроизводится проблема. Перед публикацией отчёта проверьте, какие данные он содержит. [Трекер z2ow](https://github.com/VaIeroK/z2OW/issues)
 
 ### Командная строка
 

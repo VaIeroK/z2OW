@@ -119,19 +119,19 @@ export Z2K_AU_SBIN
 # releases are sync inputs only; no upstream or side-branch URL is polled by a
 # router. The common Keenetic updater does not source this platform environment.
 Z2K_AU_BRANCH="${Z2K_AU_BRANCH:-main}"
-Z2K_AU_REPO_RAW="${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/t0fox/z2ow/${Z2K_AU_BRANCH}}"
+Z2K_AU_REPO_RAW="${Z2K_AU_REPO_RAW:-https://raw.githubusercontent.com/VaIeroK/z2OW/${Z2K_AU_BRANCH}}"
 export Z2K_AU_BRANCH Z2K_AU_REPO_RAW
 
 # Та же линия для списков/бинарников (z2k_fetch через GITHUB_RAW; utils.sh
 # уважает предустановку) и для Z2K_GITHUB_RAW-пина в генерируемом конфиге.
-GITHUB_RAW="${GITHUB_RAW:-https://raw.githubusercontent.com/t0fox/z2ow/${Z2K_AU_BRANCH}}"
+GITHUB_RAW="${GITHUB_RAW:-https://raw.githubusercontent.com/VaIeroK/z2OW/${Z2K_AU_BRANCH}}"
 export GITHUB_RAW
 
 # Корень repo для неизменяемых ссылок (au_repo_base: $BASE/$TARGET_REF).
 # Отдельная переменная, а не обрезка REPO_RAW: у base нет суффикса ветки,
 # выводить одно из другого строковой хирургией хрупко. Keenetic-дефолт —
 # в самом хуке au_repo_base; здесь только openwrt-значение.
-Z2K_AU_RAW_BASE="${Z2K_AU_RAW_BASE:-https://raw.githubusercontent.com/t0fox/z2ow}"
+Z2K_AU_RAW_BASE="${Z2K_AU_RAW_BASE:-https://raw.githubusercontent.com/VaIeroK/z2OW}"
 export Z2K_AU_RAW_BASE
 
 # --- Release decision storage ---

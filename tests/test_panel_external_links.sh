@@ -16,7 +16,7 @@ for f in "$H" "$C" "$T" "$R"; do
     [ -f "$f" ] || { printf '[FAIL] нет %s\n' "$f"; exit 1; }
 done
 
-GH="https://github.com/t0fox/z2ow"
+GH="https://github.com/VaIeroK/z2OW"
 TG="https://t.me/zapret2keenetic"
 
 eq "sidebar GitHub points to z2ow" "1" "$(grep -c "href=\"$GH\"" "$H")"
