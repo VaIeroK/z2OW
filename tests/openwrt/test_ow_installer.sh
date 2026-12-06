@@ -88,6 +88,19 @@ case "$1" in
     *) echo "unexpected apk command: $*" >&2; exit 18 ;;
 esac
 APK
+cat > "$BIN/opkg" <<'OPKG'
+#!/bin/sh
+printf '%s\n' "$*" >> "$Z2K_TEST_OPKG_LOG"
+case "$1" in
+    update) exit 0 ;;
+    install)
+        for arg in "$@"; do
+            case "$arg" in z2k-*|packages.adb) echo "forbidden product package: $arg" >&2; exit 17 ;; esac
+        done
+        exit 0 ;;
+    *) echo "unexpected opkg command: $*" >&2; exit 18 ;;
+esac
+OPKG
 cat > "$BIN/df" <<'DF'
 #!/bin/sh
 if [ "${Z2K_TEST_LOW_BOOTSTRAP_TMP:-0}" = 1 ]; then
@@ -166,7 +179,7 @@ for key in expression.split("."):
 if value is not None: print(value)
 PY
 JSONFILTER
-chmod 755 "$BIN/id" "$BIN/apk" "$BIN/df" "$BIN/wget" "$BIN/curl" "$BIN/jsonfilter"
+chmod 755 "$BIN/id" "$BIN/apk" "$BIN/opkg" "$BIN/df" "$BIN/wget" "$BIN/curl" "$BIN/jsonfilter"
 
 cat > "$SYS/etc/openwrt_release" <<'RELEASE'
 DISTRIB_ID='OpenWrt'
@@ -185,6 +198,7 @@ export PATH="$BIN:/usr/bin:/bin" TMPDIR Z2K_TEST_MANIFEST="$T/UPDATES.json" \
     Z2KOW_MANIFEST_URL=http://127.0.0.1:17777/UPDATES.json Z2KOW_TRUST_KEY="$T/test.pub" \
     Z2K_TEST_SIGNATURE="$T/UPDATES.json.sig" Z2K_TEST_ARTIFACT="$T/openwrt-rootfs.tar.gz" \
     Z2K_TEST_INSTALL_CALL="$T/install-call" Z2K_TEST_APK_LOG="$T/apk.log" \
+    Z2K_TEST_OPKG_LOG="$T/opkg.log" \
     Z2K_TEST_WGET_LOG="$T/wget.log" \
     Z2K_TEST_SYSROOT="$SYS" Z2K_OW_SYSROOT="$SYS" \
     Z2K_OW_MEMINFO_FILE="$T/healthy-memory"
@@ -196,12 +210,34 @@ seq=150" "$(cat "$SYS/etc/z2k/state/installed-release" 2>/dev/null)"
 assert_contains "successful fresh bootstrap prints Windows TCP timestamps notice" "$T/out" "ВАЖНО ДЛЯ WINDOWS"
 assert_contains "fresh bootstrap shows the required Windows command" "$T/out" "netsh interface tcp set global timestamps=enabled"
 assert_not_contains "shared install/update transaction does not print the fresh-install Windows notice" "$REPO/platform/openwrt/release.sh" 'timestamps=enabled|ВАЖНО ДЛЯ WINDOWS'
-assert_eq "bootstrap installs only required OpenWrt system dependencies" \
+assert_eq "bootstrap reuses wget instead of installing a potentially incompatible curl" \
     "update
-add ca-bundle openssl-util jsonfilter curl" "$(cat "$T/apk.log" 2>/dev/null)"
+add ca-bundle openssl-util jsonfilter" "$(cat "$T/apk.log" 2>/dev/null)"
 assert_not_contains "bootstrap contains no z2ow APK or feed installation" "$INSTALLER" 'z2k-(adapter|webpanel|zapret2-runtime|warp-runtime)|packages\.adb|repositories\.d|apk (add|del).*z2k'
 assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/t0fox/z2ow/main"'
 luci_fixture_assert_unchanged "$SYS" "$_luci_before" "fresh bootstrap preserves LuCI and uhttpd"
+
+# RouteRich uses opkg and must follow the same signed bootstrap without apk or curl.
+mv "$BIN/apk" "$BIN/apk.disabled" || exit 1
+cat > "$SYS/etc/openwrt_release" <<'ROUTERICH'
+DISTRIB_ID='RouteRich'
+DISTRIB_RELEASE='24.10.6'
+ROUTERICH
+rm -f "$T/opkg.log" "$T/wget.log" "$T/install-call"
+if sh "$INSTALLER" > "$T/routerich.out" 2>&1; then
+    _t_ok
+else
+    _t_bad "RouteRich opkg bootstrap failed: $(cat "$T/routerich.out")"
+fi
+assert_eq "RouteRich bootstrap uses opkg and wget without installing curl" \
+    "update
+install ca-bundle openssl-util jsonfilter" "$(cat "$T/opkg.log" 2>/dev/null)"
+assert_eq "RouteRich bootstrap enters the unified installer once" r-87 "$(cat "$T/install-call" 2>/dev/null)"
+mv "$BIN/apk.disabled" "$BIN/apk" || exit 1
+cat > "$SYS/etc/openwrt_release" <<'RELEASE'
+DISTRIB_ID='OpenWrt'
+DISTRIB_RELEASE='25.12.5'
+RELEASE
 
 # Несовместимая прошивка и нехватка памяти должны завершать проверку до apk,
 # сетевых запросов и изменений постоянного состояния OpenWrt.
@@ -212,7 +248,7 @@ rm -f "$T/apk.log" "$T/wget.log" "$T/install-call"
 if sh "$INSTALLER" > "$T/old-openwrt.out" 2>&1; then
     _t_bad "unsupported OpenWrt release was accepted"
 else
-    assert_contains "old firmware reports the minimum supported version" "$T/old-openwrt.out" "OpenWrt 24.10 или новее"
+    assert_contains "old firmware reports the minimum supported version" "$T/old-openwrt.out" "24.10 или новее"
 fi
 [ ! -e "$T/apk.log" ] && _t_ok || _t_bad "unsupported release ran apk"
 [ ! -e "$T/wget.log" ] && _t_ok || _t_bad "unsupported release downloaded installer metadata"
