@@ -28,6 +28,6 @@ assert_contains "blocked monitor cache is on tmpfs" "$T/out" "cache=$T/tmp/block
 assert_contains "blocked monitor reads OpenWrt config" "$T/out" "config=$T/etc/config"
 assert_contains "CLI documents the optional monitor command" "$REPO/platform/openwrt/z2ow.sh" 'blocked-monitor <start|stop|status|tail>'
 assert_contains "tcpdump remains a real OpenWrt system dependency" \
-    "$REPO/platform/openwrt/release.sh" 'apk add kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini'
+    "$REPO/platform/openwrt/release.sh" 'set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini'
 
 _t_done
