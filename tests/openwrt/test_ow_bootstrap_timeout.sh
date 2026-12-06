@@ -8,7 +8,9 @@ mkdir -p "$TEMP/bin"
 
 cat > "$TEMP/bin/curl" <<'SH'
 #!/bin/sh
+[ "$1" != --version ] || exit 0
 printf '%s\n' "$*" > "$Z2K_TEST_CURL_ARGS"
+[ "${Z2K_TEST_CURL_TRANSFER_FAIL:-0}" != 1 ]
 SH
 cat > "$TEMP/bin/wget" <<'SH'
 #!/bin/sh
@@ -48,4 +50,7 @@ case " $ARGS " in
     *" --max-time 30 "*) ;;
     *) echo "Ожидался лимит curl 30 секунд для манифеста, получено: $ARGS" >&2; exit 1 ;;
 esac
-echo "SUITE[ow-bootstrap-timeout]: pass=1 fail=0"
+Z2K_TEST_CURL_TRANSFER_FAIL=1 download https://example.invalid/UPDATES.json "$TEMP/fallback" 30
+grep -qF "$TEMP/fallback https://example.invalid/UPDATES.json" "$TEMP/wget-args" \
+    || { echo "Bootstrap не переключился на wget после сбоя запроса curl" >&2; exit 1; }
+echo "SUITE[ow-bootstrap-timeout]: pass=2 fail=0"
