@@ -289,7 +289,8 @@ z2k_ow_system_dependencies() {
         _need_curl=0
     fi
     if [ "$_pkg_manager" = apk ]; then
-        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini
+        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter
+        z2k_ow_pkg_installed tcpdump || set -- "$@" tcpdump-mini
         [ "$_need_curl" = 0 ] || set -- "$@" curl
         apk add "$@" || {
             echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
@@ -304,7 +305,8 @@ z2k_ow_system_dependencies() {
     else
         _lighttpd_was_installed=0
         z2k_ow_pkg_installed lighttpd && _lighttpd_was_installed=1
-        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini
+        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter
+        z2k_ow_pkg_installed tcpdump || set -- "$@" tcpdump-mini
         [ "$_need_curl" = 0 ] || set -- "$@" curl
         opkg install "$@" lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
             echo "z2k-openwrt: не удалось обеспечить системные зависимости RouteRich" >&2
