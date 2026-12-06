@@ -460,6 +460,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('--target "$SOURCE_SHA"', publisher)
         self.assertIn("steps.revalidate.outputs.source_sha || github.sha", workflow)
         self.assertIn("candidate artifact URL is not bound to its exact source commit", workflow)
+        self.assertIn("record_url.casefold() != url.casefold()", workflow)
+        self.assertIn("legacy_url.casefold() != expected_url.casefold()", workflow)
         self.assertNotIn('TECHNICAL_TAG="$EXPECTED_TAG"', publisher)
 
     def test_unsigned_candidate_builder_binds_artifact_url_to_source_commit(self) -> None:
