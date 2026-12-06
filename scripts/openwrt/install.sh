@@ -217,6 +217,8 @@ SIGNATURE_URL="$MANIFEST_URL.sig"
 progress "обновляю список системных программ"
 "$Z2K_PACKAGE_MANAGER" update || die "не удалось обновить индексы системных зависимостей"
 progress "устанавливаю средства проверки подписи и состава архива"
+# Здесь curl нужен только как загрузчик. Рабочий curl для функций z2ow
+# проверит install_release после проверки подписи и архива.
 _bootstrap_download_tool=
 if command -v wget >/dev/null 2>&1; then
     _bootstrap_download_tool=wget
