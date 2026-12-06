@@ -283,8 +283,15 @@ z2k_ow_system_dependencies() {
         echo "z2k-openwrt: нужен apk или opkg для системных зависимостей" >&2
         return 1
     }
+    _need_curl=1
+    if command -v wget >/dev/null 2>&1 \
+        && { ! command -v curl >/dev/null 2>&1 || ! curl --version >/dev/null 2>&1; }; then
+        _need_curl=0
+    fi
     if [ "$_pkg_manager" = apk ]; then
-        apk add kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini curl || {
+        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini
+        [ "$_need_curl" = 0 ] || set -- "$@" curl
+        apk add "$@" || {
             echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
             return 1
         }
@@ -297,8 +304,9 @@ z2k_ow_system_dependencies() {
     else
         _lighttpd_was_installed=0
         z2k_ow_pkg_installed lighttpd && _lighttpd_was_installed=1
-        opkg install kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini curl \
-            lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
+        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter tcpdump-mini
+        [ "$_need_curl" = 0 ] || set -- "$@" curl
+        opkg install "$@" lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
             echo "z2k-openwrt: не удалось обеспечить системные зависимости RouteRich" >&2
             return 1
         }
@@ -1490,9 +1498,15 @@ z2k_ow_webpanel_http_ready() {
     [ -n "$_panel_bind" ] || _panel_bind="$(wp_lan_ip)" || return 1
     case "$_panel_bind" in ''|*[!0-9.]*) return 1 ;; esac
     printf '%s' "$_panel_port" | grep -Eq '^[1-9][0-9]{0,4}$' || return 1
-    command -v curl >/dev/null 2>&1 || { echo "z2k-openwrt: не найдена программа curl для проверки доступности панели по HTTP" >&2; return 1; }
-    curl --fail --silent --show-error --connect-timeout 3 --max-time 5 \
-        -o /dev/null "http://$_panel_bind:$_panel_port/"
+    if command -v curl >/dev/null 2>&1 && curl --version >/dev/null 2>&1; then
+        curl --fail --silent --show-error --connect-timeout 3 --max-time 5 \
+            -o /dev/null "http://$_panel_bind:$_panel_port/"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -T 5 -O /dev/null "http://$_panel_bind:$_panel_port/"
+    else
+        echo "z2k-openwrt: нет рабочего curl или wget для проверки доступности панели по HTTP" >&2
+        return 1
+    fi
 }
 
 z2k_ow_service_enabled() {

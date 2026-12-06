@@ -217,23 +217,39 @@ SIGNATURE_URL="$MANIFEST_URL.sig"
 progress "обновляю список системных программ"
 "$Z2K_PACKAGE_MANAGER" update || die "не удалось обновить индексы системных зависимостей"
 progress "устанавливаю средства проверки подписи и состава архива"
+_bootstrap_download_tool=
+if command -v wget >/dev/null 2>&1; then
+    _bootstrap_download_tool=wget
+elif command -v curl >/dev/null 2>&1 && curl --version >/dev/null 2>&1; then
+    _bootstrap_download_tool=curl
+fi
+_bootstrap_packages="ca-bundle openssl-util jsonfilter"
+if [ -z "$_bootstrap_download_tool" ]; then
+    _bootstrap_packages="$_bootstrap_packages curl"
+fi
 if [ "$Z2K_PACKAGE_MANAGER" = apk ]; then
-    apk add ca-bundle openssl-util jsonfilter curl || die "не удалось установить системные средства проверки подписи"
+    # shellcheck disable=SC2086
+    apk add $_bootstrap_packages || die "не удалось установить системные средства проверки подписи"
 else
-    opkg install ca-bundle openssl-util jsonfilter curl || die "не удалось установить системные средства проверки подписи"
+    # shellcheck disable=SC2086
+    opkg install $_bootstrap_packages || die "не удалось установить системные средства проверки подписи"
 fi
 for _tool in awk df grep openssl readlink sha256sum tar tr xargs; do
     command -v "$_tool" >/dev/null 2>&1 || die "необходимая системная команда отсутствует: $_tool"
 done
 command -v jsonfilter >/dev/null 2>&1 || die "после установки системных зависимостей отсутствует jsonfilter"
 
-if command -v curl >/dev/null 2>&1; then
-    download() { curl --fail --location --silent --show-error --connect-timeout 10 --max-time "${3:-600}" -o "$2" "$1"; }
-elif command -v wget >/dev/null 2>&1; then
-    download() { wget -q -T 15 -O "$2" "$1"; }
-else
-    die "нужен wget или curl"
-fi
+download() {
+    _download_url="$1" _download_path="$2" _download_timeout="${3:-600}"
+    if command -v curl >/dev/null 2>&1 && curl --version >/dev/null 2>&1; then
+        curl --fail --location --silent --show-error --connect-timeout 10 \
+            --max-time "$_download_timeout" -o "$_download_path" "$_download_url" && return 0
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        wget -q -T 15 -O "$_download_path" "$_download_url" && return 0
+    fi
+    return 1
+}
 
 # Релизные зеркала считаются транспортом, а не источником доверия:
 # принимаются только байты с размером и SHA-256 из подписанного манифеста.

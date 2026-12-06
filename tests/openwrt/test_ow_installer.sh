@@ -196,9 +196,9 @@ seq=150" "$(cat "$SYS/etc/z2k/state/installed-release" 2>/dev/null)"
 assert_contains "successful fresh bootstrap prints Windows TCP timestamps notice" "$T/out" "ВАЖНО ДЛЯ WINDOWS"
 assert_contains "fresh bootstrap shows the required Windows command" "$T/out" "netsh interface tcp set global timestamps=enabled"
 assert_not_contains "shared install/update transaction does not print the fresh-install Windows notice" "$REPO/platform/openwrt/release.sh" 'timestamps=enabled|ВАЖНО ДЛЯ WINDOWS'
-assert_eq "bootstrap installs only required OpenWrt system dependencies" \
+assert_eq "bootstrap reuses wget instead of installing a potentially incompatible curl" \
     "update
-add ca-bundle openssl-util jsonfilter curl" "$(cat "$T/apk.log" 2>/dev/null)"
+add ca-bundle openssl-util jsonfilter" "$(cat "$T/apk.log" 2>/dev/null)"
 assert_not_contains "bootstrap contains no z2ow APK or feed installation" "$INSTALLER" 'z2k-(adapter|webpanel|zapret2-runtime|warp-runtime)|packages\.adb|repositories\.d|apk (add|del).*z2k'
 assert_contains "production manifest default remains pinned" "$INSTALLER" 'BASE="https://raw.githubusercontent.com/VaIeroK/z2OW/main"'
 luci_fixture_assert_unchanged "$SYS" "$_luci_before" "fresh bootstrap preserves LuCI and uhttpd"
