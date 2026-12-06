@@ -277,48 +277,66 @@ z2k_ow_pkg_remove_legacy() {
     apk del --no-scripts $_names
 }
 
+z2k_ow_curl_ready() {
+    curl --version >/dev/null 2>&1
+}
+
+z2k_ow_opkg_dependencies() {
+    local _lighttpd_init _new_lighttpd=0 _install_status=0 _cleanup_status=0
+    _lighttpd_init="$(z2k_ow_path /etc/init.d/lighttpd)"
+    if [ ! -e "$_lighttpd_init" ] && [ ! -L "$_lighttpd_init" ] && ! z2k_ow_pkg_installed lighttpd; then
+        _new_lighttpd=1
+    fi
+    opkg install "$@" lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || _install_status=$?
+    # opkg может настроить lighttpd даже при ошибке установки другого пакета.
+    # Панель запускает собственный экземпляр, а системный может занять порт LuCI.
+    if [ "$_new_lighttpd" = 1 ] && [ -x "$_lighttpd_init" ]; then
+        "$_lighttpd_init" disable >/dev/null 2>&1 || _cleanup_status=1
+        # procd может вернуть ошибку stop, если экземпляр уже остановлен.
+        if ! "$_lighttpd_init" stop >/dev/null 2>&1 && "$_lighttpd_init" running >/dev/null 2>&1; then
+            _cleanup_status=1
+        fi
+    fi
+    if [ "$_cleanup_status" != 0 ]; then
+        echo "z2k-openwrt: не удалось отключить системный lighttpd" >&2
+    fi
+    [ "$_install_status" = 0 ] || return "$_install_status"
+    return "$_cleanup_status"
+}
+
 # Системные зависимости должны быть готовы до остановки работающего z2k.
 z2k_ow_system_dependencies() {
+    local _pkg_manager _status=0
     _pkg_manager="$(z2k_ow_package_manager)" || {
         echo "z2k-openwrt: нужен apk или opkg для системных зависимостей" >&2
         return 1
     }
-    _need_curl=1
-    if command -v wget >/dev/null 2>&1 \
-        && { ! command -v curl >/dev/null 2>&1 || ! curl --version >/dev/null 2>&1; }; then
-        _need_curl=0
-    fi
+    # wget подходит для загрузки релиза, но здесь curl нужен Instagram, TikTok и диагностике.
+    set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter curl
+    z2k_ow_pkg_installed tcpdump || set -- "$@" tcpdump-mini
     if [ "$_pkg_manager" = apk ]; then
-        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter
-        z2k_ow_pkg_installed tcpdump || set -- "$@" tcpdump-mini
-        [ "$_need_curl" = 0 ] || set -- "$@" curl
-        apk add "$@" || {
-            echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
-            return 1
-        }
         # Панель запускает собственный lighttpd на настроенном порту. Скрипты
         # пакетов включают системный lighttpd, который занимает порт LuCI 80.
-        apk add --no-scripts lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
-            echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
-            return 1
-        }
+        apk add "$@" \
+            && apk add --no-scripts lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias \
+            || _status=$?
     else
-        _lighttpd_was_installed=0
-        z2k_ow_pkg_installed lighttpd && _lighttpd_was_installed=1
-        set -- kmod-nft-queue kmod-tun kmod-nfnetlink-log conntrack openssl-util jsonfilter
-        z2k_ow_pkg_installed tcpdump || set -- "$@" tcpdump-mini
-        [ "$_need_curl" = 0 ] || set -- "$@" curl
-        opkg install "$@" lighttpd lighttpd-mod-cgi lighttpd-mod-setenv lighttpd-mod-alias || {
-            echo "z2k-openwrt: не удалось обеспечить системные зависимости RouteRich" >&2
-            return 1
-        }
-        if [ "$_lighttpd_was_installed" = 0 ]; then
-            _lighttpd_init="$(z2k_ow_path /etc/init.d/lighttpd)"
-            if [ -x "$_lighttpd_init" ]; then
-                "$_lighttpd_init" stop >/dev/null 2>&1 || :
-                "$_lighttpd_init" disable >/dev/null 2>&1 || :
-            fi
-        fi
+        z2k_ow_opkg_dependencies "$@" || _status=$?
+    fi
+    if [ "$_status" != 0 ]; then
+        echo "z2k-openwrt: не удалось обеспечить системные зависимости OpenWrt" >&2
+        return "$_status"
+    fi
+
+    z2k_ow_curl_ready && return 0
+    # Обычный add/install оставляет уже установленный пакет той же версии на месте.
+    case "$_pkg_manager" in
+        apk) apk fix --reinstall curl || _status=$? ;;
+        opkg) opkg --force-reinstall install curl || _status=$? ;;
+    esac
+    if [ "$_status" != 0 ] || ! z2k_ow_curl_ready; then
+        echo "z2k-openwrt: curl не работает после установки системных зависимостей" >&2
+        return 1
     fi
 }
 
@@ -1500,7 +1518,7 @@ z2k_ow_webpanel_http_ready() {
     [ -n "$_panel_bind" ] || _panel_bind="$(wp_lan_ip)" || return 1
     case "$_panel_bind" in ''|*[!0-9.]*) return 1 ;; esac
     printf '%s' "$_panel_port" | grep -Eq '^[1-9][0-9]{0,4}$' || return 1
-    if command -v curl >/dev/null 2>&1 && curl --version >/dev/null 2>&1; then
+    if z2k_ow_curl_ready; then
         curl --fail --silent --show-error --connect-timeout 3 --max-time 5 \
             -o /dev/null "http://$_panel_bind:$_panel_port/"
     elif command -v wget >/dev/null 2>&1; then
