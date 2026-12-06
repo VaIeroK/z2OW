@@ -108,11 +108,28 @@ ID
 cat > "$BIN/apk" <<'APK'
 #!/bin/sh
 case "${1:-}" in
-    update|add) exit 0 ;;
+    update) exit 0 ;;
+    add)
+        case " $* " in *" curl "*) touch "$Z2K_TEST_RUNTIME_CURL" ;; esac
+        exit 0
+        ;;
     info) exit 1 ;;
     *) echo "unexpected apk command: $*" >&2; exit 2 ;;
 esac
 APK
+cat > "$BIN/opkg.fixture" <<'OPKG'
+#!/bin/sh
+case "$1" in
+    update) exit 0 ;;
+    status) exit 0 ;;
+    install)
+        case " $* " in
+            *" curl "*) touch "$Z2K_TEST_RUNTIME_CURL" && exit "${Z2K_TEST_OPKG_FAILURE:-0}" ;;
+        esac
+        ;;
+    *) exit 2 ;;
+esac
+OPKG
 cat > "$BIN/wget" <<'WGET'
 #!/bin/sh
 dest= url=
@@ -142,6 +159,8 @@ esac
 WGET
 cat > "$BIN/curl" <<'CURL'
 #!/bin/sh
+[ -f "$Z2K_TEST_RUNTIME_CURL" ] || exit 127
+[ "$1" != --version ] || exit 0
 out= url=
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -185,7 +204,7 @@ case "${2:-}" in
     *) printf 'Filesystem 1024-blocks Used Available Use%% Mounted on\nsim 4000000 100000 3900000 3%% /overlay\n' ;;
 esac
 DF
-chmod 755 "$BIN/id" "$BIN/apk" "$BIN/wget" "$BIN/curl" "$BIN/jsonfilter" "$BIN/df"
+chmod 755 "$BIN/id" "$BIN/apk" "$BIN/opkg.fixture" "$BIN/wget" "$BIN/curl" "$BIN/jsonfilter" "$BIN/df"
 _REAL_TAR="$(command -v tar)"
 if [ -n "$_busybox" ]; then _REAL_TAR="$_busybox tar"; fi
 cat > "$BIN/tar" <<'TAR'
@@ -205,6 +224,7 @@ RELEASE
 export PATH="$BIN:/usr/bin:/bin" TMPDIR="$BOOT_TMP" \
     Z2K_TEST_MANIFEST="$T/UPDATES.json" Z2K_TEST_SIGNATURE="$T/UPDATES.json.sig" \
     Z2K_TEST_ARTIFACT="$ARTIFACT_ARCH" Z2K_TEST_REAL_TAR="$_REAL_TAR" \
+    Z2K_TEST_RUNTIME_CURL="$T/runtime-curl" \
     Z2K_TEST_ARTIFACT_FETCHES="$T/artifact-fetches" Z2K_TEST_TAR_CALLS="$T/tar-calls" \
     Z2K_OPENWRT_RELEASE_FILE="$SYS/openwrt_release" \
     Z2K_OW_OPENWRT_RELEASE_FILE="$SYS/openwrt_release" \
@@ -227,6 +247,7 @@ assert_contains "real install_release committed the controlled tag and sequence"
     "$SYS/etc/z2k/state/installed-release" "tag=p-86.13"
 assert_contains "real install_release committed the controlled sequence" \
     "$SYS/etc/z2k/state/installed-release" "seq=136"
+curl --version && _t_ok || _t_bad "после загрузки через wget установщик не подготовил curl для runtime"
 assert_file "target Rust proxy was installed" "$SYS/usr/lib/z2k/bin/linux-x86_64/tg-ws-proxy"
 assert_file "WARP controller was installed" "$SYS/usr/lib/z2k/platform/openwrt/bin/linux-x86_64/z2k-warp-controller"
 assert_file "real fresh install printed its completion notice" "$T/out"
@@ -447,5 +468,34 @@ assert_contains "missing required module is diagnosed before applying files" \
 assert_eq "incomplete signed rootfs leaves installed release state unchanged" \
     "tag=p-86.13
 seq=136" "$(cat "$SYS/etc/z2k/state/installed-release" 2>/dev/null)"
+
+# RouteRich проходит тот же путь от подписанного архива до записи версии.
+# Ошибка установки runtime-пакетов не должна фиксировать выпуск.
+mv "$BIN/apk" "$BIN/apk.disabled" && mv "$BIN/opkg.fixture" "$BIN/opkg" || exit 1
+SYS="$T/routerich"
+mkdir -p "$SYS/usr/lib"
+export Z2K_OW_SYSROOT="$SYS" Z2K_OPENWRT_RELEASE_FILE="$SYS/openwrt_release" \
+    Z2K_OW_OPENWRT_RELEASE_FILE="$SYS/openwrt_release"
+cat > "$SYS/openwrt_release" <<'RELEASE'
+DISTRIB_ID='RouteRich'
+DISTRIB_RELEASE='24.10.6'
+DISTRIB_ARCH='x86_64'
+RELEASE
+cp "$T/good-UPDATES.json" "$T/UPDATES.json"
+cp "$T/good-UPDATES.json.sig" "$T/UPDATES.json.sig"
+rm -f "$Z2K_TEST_RUNTIME_CURL"
+if Z2K_TEST_OPKG_FAILURE=37 run_bootstrap > "$T/partial-opkg.out" 2>&1; then
+    _t_bad "RouteRich принял частичную установку runtime-пакетов"
+else
+    assert_contains "RouteRich сообщает об отказе runtime-пакетов" "$T/partial-opkg.out" 'не удалось обеспечить системные зависимости'
+fi
+[ ! -e "$SYS/etc/z2k/state/installed-release" ] && [ ! -e "$SYS/usr/bin/z2ow" ] \
+    && _t_ok || _t_bad "после ошибки opkg изменился установленный выпуск"
+if run_bootstrap > "$T/retry-opkg.out" 2>&1; then
+    assert_contains "RouteRich фиксирует версию после повторной установки" \
+        "$SYS/etc/z2k/state/installed-release" "tag=p-86.13"
+else
+    _t_bad "повторная установка RouteRich завершилась ошибкой: $(cat "$T/retry-opkg.out")"
+fi
 
 _t_done
