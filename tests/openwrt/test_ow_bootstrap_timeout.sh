@@ -16,13 +16,12 @@ printf '%s\n' "$*" > "$Z2K_TEST_WGET_ARGS"
 SH
 chmod +x "$TEMP/bin/curl" "$TEMP/bin/wget"
 
-APK_LINE="$(grep -E '^[[:space:]]*apk add ' "$ROOT/scripts/openwrt/install.sh")"
-case " $APK_LINE " in
-    *" curl "*) ;;
-    *) echo "Bootstrap не устанавливает curl до загрузки manifest" >&2; exit 1 ;;
-esac
+grep -qF 'if command -v wget >/dev/null 2>&1; then' "$ROOT/scripts/openwrt/install.sh" \
+    || { echo "Bootstrap не проверяет наличие wget перед установкой curl" >&2; exit 1; }
+grep -qF 'if [ -z "$_bootstrap_download_tool" ]; then' "$ROOT/scripts/openwrt/install.sh" \
+    || { echo "Bootstrap устанавливает curl только при отсутствии загрузчика" >&2; exit 1; }
 
-BLOCK="$(sed -n '/^if command -v curl/,/^fi$/p' "$ROOT/scripts/openwrt/install.sh")"
+BLOCK="$(sed -n '/^download() {$/,/^}$/p' "$ROOT/scripts/openwrt/install.sh")"
 [ -n "$BLOCK" ] || { echo "Не найдена production-настройка curl downloader" >&2; exit 1; }
 
 PATH="$TEMP/bin:$PATH"
