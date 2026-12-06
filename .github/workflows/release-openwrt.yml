@@ -871,8 +871,14 @@ jobs:
             --signature "$RUNNER_TEMP/openwrt-release-candidate/UPDATES.json.sig" \
             --public-key "$key_file"
           rm -f "$private_key"
-      - name: Проверить upgrade предыдущим установщиком с точной production-подписью
+      - name: Проверить upgrade и переход ключа подписи
         run: |
+          previous_key_id="$(python3 -c 'import json; print(json.load(open("UPDATES.json", encoding="utf-8"))["signing"]["key_id"])')"
+          candidate_key_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["signing"]["key_id"])' "$RUNNER_TEMP/openwrt-release-candidate/UPDATES.json")"
+          acceptance_signature=()
+          if [ "$previous_key_id" = "$candidate_key_id" ]; then
+            acceptance_signature=("$RUNNER_TEMP/openwrt-release-candidate/UPDATES.json.sig")
+          fi
           sh scripts/openwrt/upgrade-acceptance.sh \
             UPDATES.json \
             UPDATES.json.sig \
@@ -880,7 +886,7 @@ jobs:
             "$RUNNER_TEMP/openwrt-release-candidate" \
             "$RUNNER_TEMP/openwrt-release-candidate/upgrade-acceptance.json" \
             x86_64 \
-            "$RUNNER_TEMP/openwrt-release-candidate/UPDATES.json.sig"
+            "${acceptance_signature[@]}"
           python3 scripts/openwrt/verify_upgrade_acceptance.py \
             --receipt "$RUNNER_TEMP/openwrt-release-candidate/upgrade-acceptance.json" \
             --previous-manifest UPDATES.json \

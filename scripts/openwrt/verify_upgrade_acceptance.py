@@ -82,6 +82,7 @@ def verify(args: argparse.Namespace) -> None:
         args.repository / "scripts/openwrt/release-keys" / f"{candidate_key_id}.pub"
     )
     verify_manifest_signature(args.candidate_manifest, candidate_signature, candidate_key_id, candidate_public_key)
+    candidate_key_rotated = candidate_key_id != key_id
 
     previous_record = archive_record(previous, args.architecture)
     # В p-86.17 нет выбора архива по архитектуре. Первое обновление должно
@@ -107,8 +108,8 @@ def verify(args: argparse.Namespace) -> None:
         "candidate_seq": candidate.get("seq"),
         "candidate_manifest_sha256": sha256(args.candidate_manifest),
         "candidate_archive_sha256": candidate_record["sha256"],
-        "candidate_signature_verified_by_previous_engine": True,
-        "candidate_signature_sha256": sha256(candidate_signature),
+        "candidate_signature_verified_by_previous_engine": not candidate_key_rotated,
+        "candidate_signature_sha256": None if candidate_key_rotated else sha256(candidate_signature),
         "mem_total_kb": 131072,
     }
     for key, value in expected.items():
