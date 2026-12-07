@@ -50,23 +50,18 @@ function z2k_nohost_key(desync)
     return "nohost"
 end
 
--- Обычный автоподбор ведётся по полному имени. Видеокэши Google делят ключ.
+-- Поддомены делят ключ из двух последних меток в пределах семейства IP.
 function z2k_service_hostkey(desync)
     local track, pool = desync.track, desync.arg.key
     if not track or not track.hostname or track.hostname == "" or track.hostname_is_ip then
         if pool == "gv_tcp" then return nil end
         return standard_hostkey(desync)
     end
-    local name = track.hostname:lower():gsub("%.$", "")
-    local video_pool = pool == "gv_tcp" or pool == "quic" or pool == "google_tls" or pool == "yt_quic"
-    if video_pool and name:sub(-16) == ".googlevideo.com" then name = "googlevideo.com" end
-    local key = standard_hostkey({
-        track = {hostname = name}, arg = {family_split = desync.arg.family_split}, dis = desync.dis,
+    return standard_hostkey({
+        track = { hostname = track.hostname:lower():gsub("%.$", "") },
+        arg = { nld = 2, family_split = desync.arg.family_split },
+        dis = desync.dis,
     })
-    if z2k_state_persist and z2k_state_persist.pinned_hostkey then
-        return z2k_state_persist.pinned_hostkey(pool, key)
-    end
-    return key
 end
 
 local function z2k_num(v, fallback)

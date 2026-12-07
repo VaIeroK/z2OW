@@ -75,31 +75,22 @@ printf '# h\n# h2\nyt_tcp\tyoutube.com\t4\t1000\n' > "$STATE_FILE"
 : > "$STATE_FILE_FALLBACK"
 assert_eq "legacy 4-col read: strategy" "4" "$(row_field yt_tcp youtube.com 3)"
 
-printf "\n--- YouTube TCP rows are independent again ---\n"
-printf 'yt_tcp\tyoutube.com|4\t11\t1000\tfrozen\nyt_tcp\twww.youtube.com|4\t11\t900\tfrozen\nyt_tcp\tads.youtube.com|4\t1\t900\tauto\nquic\twww.youtube.com|4\t1\t900\tauto\n' > "$STATE_FILE"
-assert_eq "root YouTube row is visible" "11" "$(row_field yt_tcp 'youtube.com|4' 3)"
-assert_eq "www YouTube row is visible" "11" "$(row_field yt_tcp 'www.youtube.com|4' 3)"
-assert_eq "ads stays visible" "1" "$(row_field yt_tcp 'ads.youtube.com|4' 3)"
-assert_eq "QUIC stays visible" "1" "$(row_field quic 'www.youtube.com|4' 3)"
-state_delete yt_tcp 'youtube.com|4'
-assert_eq "reset removes only the root row" "" "$(row_field yt_tcp 'youtube.com|4' 3)"
-assert_eq "reset keeps the www pin" "11" "$(row_field yt_tcp 'www.youtube.com|4' 3)"
-assert_eq "reset preserves the separate ads row" "1" "$(row_field yt_tcp 'ads.youtube.com|4' 3)"
-printf 'yt_tcp\tyoutube.com|4\t11\t1000\tfrozen\nyt_tcp\tm.youtube.com|4\t11\t900\tfrozen\nyt_tcp\tads.youtube.com|4\t1\t900\tauto\n' > "$STATE_FILE"
-printf 'youtube.com|4\n' | state_bulk delete yt_tcp >/dev/null
-assert_eq "bulk reset keeps the m pin" "11" "$(row_field yt_tcp 'm.youtube.com|4' 3)"
-assert_eq "bulk reset preserves ads" "1" "$(row_field yt_tcp 'ads.youtube.com|4' 3)"
-printf 'yt_tcp\tyoutube.com|4\t3\t900\tfrozen\nyt_tcp\twww.youtube.com|4\t2\t1000\tfrozen\n' > "$STATE_FILE"
-state_set yt_tcp 'youtube.com|4' 3 auto
-assert_eq "manual unfreeze keeps the www pin" "2" "$(row_field yt_tcp 'www.youtube.com|4' 3)"
-assert_eq "manual unfreeze keeps the chosen strategy" "3" "$(row_field yt_tcp 'youtube.com|4' 3)"
-printf 'yt_tcp\tyoutube.com|4\t3\t900\tfrozen\nyt_tcp\tm.youtube.com|4\t2\t1000\tfrozen\n' > "$STATE_FILE"
+printf "\n--- Управление общим доменным ключом ---\n"
+printf 'yt_tcp\tyoutube.com|4\t11\t1000\tfrozen\nyt_tcp\tyoutube.com|6\t4\t1000\tfrozen\nyt_tcp\twww.youtube.com|4\t9\t900\tfrozen\nquic\tyoutube.com|4\t2\t900\tauto\nquic\t192.0.2.1|4\t3\t900\tauto\ncustom\ta.example.net|4\t2\t900\tauto\n' > "$STATE_FILE"
+assert_eq "панель показывает общий ключ" "11" "$(row_field yt_tcp 'youtube.com|4' 3)"
+assert_eq "устаревшая строка поддомена скрыта" "" "$(row_field yt_tcp 'www.youtube.com|4' 3)"
+assert_eq "панель показывает литерал IPv4" "3" "$(row_field quic '192.0.2.1|4' 3)"
+assert_eq "отдельный пул сохраняет полное имя" "2" "$(row_field custom 'a.example.net|4' 3)"
+state_set yt_tcp 'www.youtube.com|4' 2 frozen 2>/dev/null
+assert_eq "панель отклоняет старый ключ поддомена" "1" "$?"
+state_set yt_tcp 'youtube.com|4' 3 frozen
+assert_eq "закрепление меняет стратегию общего ключа" "3" "$(row_field yt_tcp 'youtube.com|4' 3)"
 printf 'youtube.com|4\n' | state_bulk unfreeze yt_tcp >/dev/null
-assert_eq "bulk unfreeze keeps the m pin" "2" "$(row_field yt_tcp 'm.youtube.com|4' 3)"
-assert_eq "bulk unfreeze changes only root mode" "auto" "$(row_field yt_tcp 'youtube.com|4' 5)"
-printf 'yt_tcp\twww.youtube.com|4\t11\t900\tfrozen\n' > "$STATE_FILE"
-: > "$STATE_FILE_FALLBACK"
-assert_eq "www pin stays visible without a root row" "11" "$(row_field yt_tcp 'www.youtube.com|4' 3)"
+assert_eq "массовое снятие замка меняет режим домена" "auto" "$(row_field yt_tcp 'youtube.com|4' 5)"
+assert_eq "другое семейство сохраняет замок" "frozen" "$(row_field yt_tcp 'youtube.com|6' 5)"
+state_delete yt_tcp 'youtube.com|4'
+assert_eq "сброс удаляет доменный ключ TCP" "" "$(row_field yt_tcp 'youtube.com|4' 3)"
+assert_eq "сброс TCP сохраняет запись QUIC" "2" "$(row_field quic 'youtube.com|4' 3)"
 
 # ------------------------------------------------------------------------------
 # pools_read — считает РАЗНЫЕ strategy=N на каждый circular-ключ.

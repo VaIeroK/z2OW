@@ -83,12 +83,16 @@ H.test('Discord observer sees replies and unknown data while fakes stay within o
         end
     end
 end)
-H.test('automatic service keys isolate names and families except the video CDN',function()
+H.test('Доменные ключи объединяют поддомены и разделяют семейства IP',function()
+    local domains={
+        ['www.youtube.com']='youtube.com', ['api.discord.com']='discord.com',
+        ['fonts.googleapis.com']='googleapis.com', ['api.example.co.uk']='co.uk',
+        ['rr1.googlevideo.com']='googlevideo.com', ['googlevideo.com.example.org']='example.org',
+        ['Cdn.Example.NET.']='example.net',
+    }
     for _,key in ipairs({'rkn_tcp','yt_tcp','gv_tcp','quic','http_rkn'}) do
         local arg=circular_instance(key).arg
-        for _,host in ipairs({'www.youtube.com','api.discord.com','fonts.googleapis.com',
-                'api.example.co.uk','rr1.googlevideo.com','googlevideo.com.example.org'}) do
-            local root=(key=='gv_tcp' or key=='quic') and host=='rr1.googlevideo.com' and 'googlevideo.com' or host
+        for host,root in pairs(domains) do
             local d=H.tcp(H.track(host),true,1,'x'); d.arg=arg
             local hostkey=arg.hostkey and _G[arg.hostkey] or standard_hostkey
             H.eq(root..'|4',hostkey(d))
@@ -97,8 +101,8 @@ H.test('automatic service keys isolate names and families except the video CDN',
         end
     end
 end)
-H.test('cross-host progress cannot erase earlier failures',function()
-    for _,pair in ipairs({{'shop.alpha.co.uk','shop.beta.co.uk'},{'youtube.com','www.youtube.com'}}) do
+H.test('Ответ поддомена сбрасывает ошибки в пределах общего ключа',function()
+    for _,pair in ipairs({{'video.example.com','cdn.example.com'},{'youtube.com','www.youtube.com'}}) do
         local arg=circular_instance('yt_tcp').arg
         local function step(host,out,seq,payload,kind,flags,track)
             local d=H.tcp(track or H.track(host),out,seq,payload,kind)
@@ -109,7 +113,7 @@ H.test('cross-host progress cannot erase earlier failures',function()
         fail(); local h=fail(); H.eq(2,h.failure_counter)
         local t=H.track(pair[2]); step(pair[2],false,1,H.hello,'tls_server_hello',nil,t)
         step(pair[2],false,4200,'content','unknown',nil,t)
-        H.eq(2,h.failure_counter); fail(); H.eq(2,h.nstrategy)
+        H.eq(nil,h.failure_counter); fail(); H.eq(1,h.nstrategy)
     end
 end)
 H.test('a success on another domain cannot reset this domain failures',function()
@@ -211,7 +215,7 @@ H.test('GV nameless SYN and ServerHello create neither live nor persisted IP rec
             d.outgoing=true; d.l7payload='tls_client_hello'; d.dis.payload=H.client
             H.eq(1,H.step(d).nstrategy)
             P.flush()
-            H.eq(1,disk_strategy('gv_tcp','c.youtube.com|'..family))
+            H.eq(1,disk_strategy('gv_tcp','youtube.com|'..family))
             fresh_state(); autostate={}
         end
     end
@@ -223,7 +227,7 @@ H.test('GV service buckets rotate and persist independently in both families',fu
             local d=profile_initial('gv_tcp',host)
             if family==6 then d.dis.ip=nil; d.dis.ip6={} end
             local h=H.step(d)
-            local root=host=='c.youtube.com' and 'c.youtube.com' or 'googlevideo.com'
+            local root=host=='c.youtube.com' and 'youtube.com' or 'googlevideo.com'
             H.eq(root..'|'..family,z2k_service_hostkey(d))
             -- Real circular, three failed connections, native quorum => arm 2.
             for _=1,3 do
@@ -276,10 +280,10 @@ H.test('generated TLS timeout persists rotation and honors a disk freeze before 
     local h,c
     for i=1,3 do h=discord_waiting(); H.advance(11) end
     H.eq(2,h.nstrategy); H.eq(3,#H.sent)
-    H.eq(2,disk_strategy('rkn_tcp','updates.discord.com|4'))
+    H.eq(2,disk_strategy('rkn_tcp','discord.com|4'))
     h,c=discord_waiting()
     local f=assert(io.open(state_path,'w'))
-    f:write('rkn_tcp\tupdates.discord.com|4\t2\t1033\tfrozen\n'); f:close()
+    f:write('rkn_tcp\tdiscord.com|4\t2\t1033\tfrozen\n'); f:close()
     H.advance(11)
     H.eq(2,h.final); H.eq(nil,c.failure); H.eq(3,#H.sent)
 end)
@@ -357,34 +361,29 @@ H.test('profile final survives repeated failures, a panel freeze and unfreeze',f
     for i=1,8 do step() end
     H.eq(2,step().nstrategy)
 end)
-H.test('restart restores exact automatic choices and exact freezes outrank a parent pin',function()
+H.test('После перезапуска поддомены получают сохранённую стратегию своего домена',function()
     fresh_state()
     local f=assert(io.open(state_path,'w'))
     f:write('yt_tcp\texample.org|4\t3\t1000\tauto\n')
     f:write('yt_tcp\tyoutube.com|4\t2\t1000\tfrozen\n')
-    f:write('yt_tcp\tm.youtube.com|4\t3\t1000\tfrozen\n')
     f:close()
-    local first=H.step(profile_initial('yt_tcp','new.example.org')); H.eq(1,first.nstrategy)
+    local first=H.step(profile_initial('yt_tcp','new.example.org')); H.eq(3,first.nstrategy)
     H.eq(2,H.step(profile_initial('yt_tcp','www.youtube.com')).final)
-    H.eq(3,H.step(profile_initial('yt_tcp','m.youtube.com')).final)
+    H.eq(2,H.step(profile_initial('yt_tcp','m.youtube.com')).final)
     local h=H.step(profile_initial('yt_tcp','example.org')); H.eq(3,h.nstrategy)
-    for _=1,3 do
-        local d=profile_initial('yt_tcp','new.example.org')
-        d.outgoing=false; d.dis.payload=''; d.dis.tcp.th_flags=TH_RST+TH_ACK
-        H.step(d)
-    end
     P.flush(); autostate={}; P._reset()
-    H.eq(2,H.step(profile_initial('yt_tcp','new.example.org')).nstrategy)
     H.eq(3,H.step(profile_initial('yt_tcp','example.org')).nstrategy)
+    H.eq(3,H.step(profile_initial('yt_tcp','cdn.example.org')).nstrategy)
+    H.eq(2,H.step(profile_initial('yt_tcp','m.youtube.com')).final)
 end)
-H.test('freezing a parent invalidates outstanding exact QUIC timeouts',function()
+H.test('Закрепление домена отменяет ожидающие тайм-ауты QUIC его поддоменов',function()
     fresh_state()
     local h
     for _=1,3 do h=H.step(profile_initial('quic','sub.example.net')) end
     local f=assert(io.open(state_path,'w'))
     f:write('quic\texample.net|4\t3\t1000\tfrozen\n'); f:close()
     H.advance(6)
-    H.eq(nil,h.failure_counter); H.eq(1,h.nstrategy)
+    H.eq(nil,h.failure_counter); H.eq(3,h.nstrategy)
     H.eq(3,H.step(profile_initial('quic','sub.example.net')).final)
 end)
 H.test('disk freeze on the first packet coexists with a different profile final',function()

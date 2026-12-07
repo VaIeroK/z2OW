@@ -9,7 +9,7 @@
 # tmp-file + rename writes. Keep that protocol here so the daemon never sees a
 # partially rewritten state file.
 Z2K_QUIC_STATE_MIGRATION_MARKER="${Z2K_QUIC_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/quic-pool-key-migrated}"
-Z2K_HOST_STATE_MIGRATION_MARKER="${Z2K_HOST_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-host-v2.done}"
+Z2K_HOST_STATE_MIGRATION_MARKER="${Z2K_HOST_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-sld-v3.done}"
 Z2K_VOICE_STATE_MIGRATION_MARKER="${Z2K_VOICE_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/discord-voice-v6.done}"
 Z2K_POOL_RENUMBER_MIGRATION_MARKER="${Z2K_POOL_RENUMBER_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/pool-renumber-v1.done}"
 Z2K_CUSTOM_BLOB_MIGRATION_MARKER="${Z2K_CUSTOM_BLOB_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/custom-blobs-v1.done}"
@@ -388,8 +388,8 @@ z2k_ow_migrate_pool_renumber() {
     return 0
 }
 
-# Объединить копии состояния перед запуском nfqws2. Сохраняем полные имена,
-# явные закрепления прежних ключей и общий ключ видеокэшей googlevideo.com.
+# Объединить копии состояния перед запуском nfqws2. В штатных доменных пулах
+# собрать записи p-88.22 в общий ключ из двух меток.
 z2k_ow_migrate_host_state() {
     [ -f "$Z2K_HOST_STATE_MIGRATION_MARKER" ] && return 0
     local _primary="${STATE_FILE:-${Z2K_AUTOCIRCULAR_DIR:-${Z2K_ETC:-/etc/z2k}/autocircular}/state.tsv}"
@@ -422,10 +422,13 @@ z2k_ow_migrate_host_state() {
     _merged="${Z2K_TMP:-/tmp/z2k}/state.sld.$$"
     if [ "$_rc" = 0 ]; then
         for _f in $_files; do
-            if [ -f "$_f" ] && [ ! -f "$_f.pre-p-88.22" ] && \
-               ! cp -p "$_f" "$_f.pre-p-88.22" 2>/dev/null; then
-                _rc=1
-                break
+            if [ -f "$_f" ] && [ ! -f "$_f.pre-sld-v3" ]; then
+                _tmp="${_f}.sld.$$"
+                if ! cp -p "$_f" "$_tmp" 2>/dev/null || \
+                   ! mv -f "$_tmp" "$_f.pre-sld-v3" 2>/dev/null; then
+                    _rc=1
+                    break
+                fi
             fi
         done
     fi
@@ -433,27 +436,34 @@ z2k_ow_migrate_host_state() {
         mkdir -p "$(dirname "$_merged")" 2>/dev/null || _rc=1
     fi
     if [ "$_rc" = 0 ]; then
-        # Закрепление приоритетнее автоматической записи, затем выбираем
-        # актуальную запись по времени. При равенстве сохраняем точный ключ.
+        # Готовая запись домена важнее записи поддомена. Для одинаковых ключей
+        # берём свежую метку, а на равных оставляем порядок чтения Lua (резерв
+        # после основного файла). Закрепление поддомена не расширяем на домен.
         # shellcheck disable=SC2086
         awk -F '\t' 'BEGIN { OFS="\t" }
             !/^#/ && NF >= 3 {
                 original=tolower($2); host=original; family=""
                 if (host ~ /\|[46]$/) { family=substr(host,length(host)-1); host=substr(host,1,length(host)-2) }
                 sub(/\.$/,"",host)
+                original=host family
                 if ($1 == "gv_tcp" && ($5 == "auto" || $5 == "") &&
                     host !~ /(^|[.])(googlevideo[.]com|youtube[.]com|gvt1[.]com)$/) next
-                if ($1 ~ /^(gv_tcp|quic|google_tls|yt_quic)$/ && host ~ /[.]googlevideo[.]com$/)
-                    host="googlevideo.com"
+                if ($1 ~ /^(rkn_tcp|yt_tcp|gv_tcp|google_tls|quic|yt_quic|http_rkn)$/ &&
+                    host !~ /:/ && host !~ /^[0-9.]+$/) {
+                    n=split(host, labels, ".")
+                    if (n > 2) {
+                        host=labels[n-1] "." labels[n]
+                        $5="auto"
+                    }
+                }
                 canonical=host family; id=$1 FS canonical
-                frozen=($5 == "frozen"); stamp=$4+0; exact=(original == canonical)
-                if (!(id in row) || frozen > pin[id] ||
-                    (frozen == pin[id] && (stamp > ts[id] ||
-                    (stamp == ts[id] && (exact > root[id] ||
-                    (exact == root[id] && original < source[id])))))) {
+                stamp=$4+0; exact=(original == canonical)
+                if (!(id in row) || exact > root[id] ||
+                    (exact == root[id] && (stamp > ts[id] ||
+                    (stamp == ts[id] && original <= source[id])))) {
                     $2=canonical
                     if ($5 == "") $5="auto"
-                    row[id]=$0; pin[id]=frozen; ts[id]=stamp
+                    row[id]=$0; ts[id]=stamp
                     root[id]=exact; source[id]=original
                 }
             }

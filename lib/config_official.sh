@@ -310,7 +310,7 @@ generate_nfqws2_opt_from_strategies() {
     [ -z "$rkn_tcp" ] && rkn_tcp=$(_z2k_pool_default rkn_tcp)
 
 
-    # При отсутствии Lua-помощника движок использует полные имена хостов.
+    # Штатные доменные пулы используют две метки и без Lua-помощника.
     ensure_circular_host_scope() {
         local input="$1" out="" token="" opts="" part="" rest=""
         local old_ifs="$IFS" explicit_hostkey="" scope=""
@@ -329,7 +329,7 @@ generate_nfqws2_opt_from_strategies() {
                         esac
                     done
                     IFS="$old_ifs"
-                    if [ -z "$explicit_hostkey" ]; then scope="nld=0"; fi
+                    if [ -z "$explicit_hostkey" ]; then scope="nld=2"; fi
                     token="--lua-desync=circular${rest:+:$rest}${scope:+:$scope}"
                     if [ -z "$explicit_hostkey" ] && [ -f "${ZAPRET2_DIR:-/opt/zapret2}/lua/z2k-modern-core.lua" ]; then
                         token="${token}:hostkey=z2k_service_hostkey"

@@ -12,8 +12,8 @@ export STATE_FILE="$Z2K_STATE/state.tsv"
 export Z2K_TMP="$T/tmp/z2k"
 export Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE="$Z2K_TMP"
 export Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE="$T/legacy/z2k-autocircular-state.tsv"
-export Z2K_HOST_STATE_MIGRATION_MARKER="$Z2K_STATE/domain-host-v2.done"
 mkdir -p "$Z2K_STATE" "$Z2K_TMP" "$(dirname "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE")" || exit 1
+: > "$Z2K_STATE/domain-host-v2.done" # p-88.22 уже мигрировал состояние.
 . "$REPO/platform/openwrt/state.sh" || exit 1
 _tab="$(printf '\t')"
 _fallback="$Z2K_TMP/z2k-autocircular-state.tsv"
@@ -22,21 +22,27 @@ _cksum_data() { cksum "$1" | awk '{ print $1 " " $2 }'; }
 printf 'rkn_tcp\tapi.discord.com|4\t2\t100\tfrozen\tgood.example\nquic\tcdn.discord.com|4\t3\t200\tauto\n' > "$STATE_FILE"
 printf 'rkn_tcp\twww.discord.com|4\t6\t150\tfrozen\tnew.example\nrkn_tcp\tapi.discord.com|6\t5\t110\tauto\ndiscord_udp\tnohost\t1\t200\tfrozen\nrkn_tcp\t1.2.3.4|4\t1\t200\tauto\n' > "$_fallback"
 printf 'quic\trr1.googlevideo.com|4\t2\t11\tauto\n' >> "$STATE_FILE"
-printf 'quic\trr2.googlevideo.com|4\t3\t12\tauto\n' >> "$_fallback"
+printf 'quic\trr2.googlevideo.com|4\t3\t12\tfrozen\n' >> "$_fallback"
+printf 'rkn_tcp\tdiscord.com|4\t3\t80\tfrozen\tkeep.example\n' >> "$STATE_FILE"
+printf 'quic\tdiscord.com|4\t2\t90\tfrozen\nquic\t2001:db8::1|6\t4\t88\tauto\n' >> "$STATE_FILE"
+printf 'quic\tdiscord.com|4\t2\t90\tauto\ncustom\ta.example.net|4\t2\t10\tfrozen\n' >> "$_fallback"
 chmod 640 "$STATE_FILE" "$_fallback"
 cp "$STATE_FILE" "$T/original-primary"
 cp "$_fallback" "$T/original-fallback"
 
 if z2k_ow_migrate_host_state; then _t_ok; else _t_bad "merge/migration failed"; fi
-assert_contains "закрепление из резервной копии сохраняет полное имя" "$STATE_FILE" "rkn_tcp${_tab}www.discord.com|4${_tab}6${_tab}150${_tab}frozen${_tab}new.example"
-assert_contains "семейства IP остаются независимыми" "$STATE_FILE" "rkn_tcp${_tab}api.discord.com|6${_tab}5${_tab}110${_tab}auto"
+assert_contains "прежнее закрепление домена важнее нового закрепления поддомена" "$STATE_FILE" "rkn_tcp${_tab}discord.com|4${_tab}3${_tab}80${_tab}frozen${_tab}keep.example"
+assert_contains "семейства IP остаются независимыми" "$STATE_FILE" "rkn_tcp${_tab}discord.com|6${_tab}5${_tab}110${_tab}auto"
+assert_contains "снятое в резервной копии закрепление не возвращается" "$STATE_FILE" "quic${_tab}discord.com|4${_tab}2${_tab}90${_tab}auto"
 assert_contains "nohost untouched" "$STATE_FILE" "discord_udp${_tab}nohost${_tab}1"
 assert_contains "IPv4 untouched" "$STATE_FILE" "rkn_tcp${_tab}1.2.3.4|4${_tab}1"
-assert_eq "объединённое состояние содержит обе записи поддоменов" "7" "$(awk '!/^#/ && NF {n++} END {print n+0}' "$STATE_FILE")"
-assert_contains "видеокэши используют одну актуальную запись" "$STATE_FILE" "quic${_tab}googlevideo.com|4${_tab}3${_tab}12"
+assert_contains "литерал IPv6 сохраняется" "$STATE_FILE" "quic${_tab}2001:db8::1|6${_tab}4"
+assert_contains "полное имя в отдельном пуле сохраняется" "$STATE_FILE" "custom${_tab}a.example.net|4${_tab}2"
+assert_eq "поддомены объединены внутри пула и семейства" "8" "$(awk '!/^#/ && NF {n++} END {print n+0}' "$STATE_FILE")"
+assert_contains "замок видеокэша не замораживает весь домен" "$STATE_FILE" "quic${_tab}googlevideo.com|4${_tab}3${_tab}12${_tab}auto"
 assert_eq "persistent/fallback copies agree" "$(_cksum_data "$STATE_FILE")" "$(_cksum_data "$_fallback")"
-assert_eq "primary backup preserved" "$(_cksum_data "$T/original-primary")" "$(_cksum_data "$STATE_FILE.pre-p-88.22")"
-assert_eq "fallback backup preserved" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-p-88.22")"
+assert_eq "primary backup preserved" "$(_cksum_data "$T/original-primary")" "$(_cksum_data "$STATE_FILE.pre-sld-v3")"
+assert_eq "fallback backup preserved" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v3")"
 assert_eq "source mode preserved" "640" "$(stat -c '%a' "$STATE_FILE" 2>/dev/null)"
 assert_file "completion marker" "$Z2K_HOST_STATE_MIGRATION_MARKER"
 
@@ -52,6 +58,22 @@ assert_eq "busy migration leaves primary intact" "$(_cksum_data "$T/before-lock"
 assert_eq "busy migration leaves fallback intact" "$(_cksum_data "$T/before-lock")" "$(_cksum_data "$_fallback")"
 assert_eq "busy migration writes no marker" "0" "$([ -f "$Z2K_HOST_STATE_MIGRATION_MARKER" ] && echo 1 || echo 0)"
 rm -f "$_fallback.lock"
+
+# Повтор после сбоя замены второй копии должен сохранить исходные снимки.
+cp "$T/original-primary" "$STATE_FILE"
+cp "$T/original-fallback" "$_fallback"
+(
+    mv() {
+        case "$*" in *".sld.$$ $_fallback") return 1 ;; esac
+        command mv "$@"
+    }
+    z2k_ow_migrate_host_state
+) && _t_bad "сбой замены второй копии принят за успех"
+assert_eq "после неполной замены нет маркера" "0" "$([ -f "$Z2K_HOST_STATE_MIGRATION_MARKER" ] && echo 1 || echo 0)"
+z2k_ow_migrate_host_state || _t_bad "повтор после неполной замены"
+assert_eq "повтор восстановил обе копии" "$_before" "$(cksum "$STATE_FILE")"
+assert_eq "копии совпадают после повтора" "$(_cksum_data "$STATE_FILE")" "$(_cksum_data "$_fallback")"
+assert_eq "снимок fallback не перезаписан" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v3")"
 
 # The migration is called only after runtime preflight and before the procd
 # core instance, through the existing OpenWrt state adapter.
@@ -70,20 +92,20 @@ fi
 # A pre-86.2 install may have only the old /tmp fallback. Migration must seed
 # the new canonical persistent path, which the Lua runtime reads after upgrade.
 rm -f "$STATE_FILE" "$_fallback" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE" \
-    "$STATE_FILE.pre-p-88.22" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE.pre-p-88.22" \
+    "$STATE_FILE.pre-sld-v3" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE.pre-sld-v3" \
     "$Z2K_HOST_STATE_MIGRATION_MARKER"
 printf 'rkn_tcp\tlegacy.example.com\t7\t789\tauto\n' \
     > "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE"
 if z2k_ow_migrate_host_state; then _t_ok; else _t_bad "legacy-only migration failed"; fi
 assert_file "legacy-only migration creates persistent state" "$STATE_FILE"
 assert_contains "legacy-only row reaches persistent state" "$STATE_FILE" \
-    "rkn_tcp${_tab}legacy.example.com${_tab}7${_tab}789${_tab}auto"
+    "rkn_tcp${_tab}example.com${_tab}7${_tab}789${_tab}auto"
 
 # После объединения ручное снятие закрепления не возвращается из старой копии.
 printf 'rkn_tcp\tlegacy.example.com\t4\t790\tfrozen\n' > "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE"
 z2k_ow_migrate_host_state || _t_bad "повторный перенос"
 assert_contains "устаревшая копия не меняет основную запись" "$STATE_FILE" \
-    "rkn_tcp${_tab}legacy.example.com${_tab}7${_tab}789${_tab}auto"
+    "rkn_tcp${_tab}example.com${_tab}7${_tab}789${_tab}auto"
 
 export Z2K_EXTRA_STRATEGIES_RUNTIME="$T/custom"
 mkdir -p "$Z2K_EXTRA_STRATEGIES_RUNTIME"
