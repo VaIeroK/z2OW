@@ -31,7 +31,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$url" in
     'https://85.192.60.175.nip.io/resolve')
-        [ "$pinned" = '85.192.60.175.nip.io:443:85.192.60.175' ] || exit 2
+        [ "$pinned" = '85.192.60.175.nip.io:443:109.120.146.246' ] || exit 2
         [ "$authenticated" = 1 ] || exit 2
         printf '%s\n' vps >> "$INSTA_TEST_ROUTE_LOG"
         [ "${INSTA_TEST_RELAY_FAIL:-0}" != 1 ] || exit 22
@@ -112,7 +112,7 @@ else
     bad "refresh без изменений изменил исходные записи"
 fi
 if [ "$(cat "$INSTA_TEST_ROUTE_LOG")" = vps ] \
-    && grep -qF 'источник адресов: VPS upstream (85.192.60.175)' "$T/refresh.log"; then
+    && grep -qF 'источник адресов: VPS upstream (109.120.146.246)' "$T/refresh.log"; then
     ok "OpenWrt использовал VPS upstream по закреплённому IP"
 else
     bad "OpenWrt не использовал VPS upstream как основной источник"
