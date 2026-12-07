@@ -82,7 +82,7 @@ for cls, name in re.findall(
 upstream_only = {
     "GregMSK", "Кожевников", "bootnet", "ewgen911", "cmfifty",
     "zelenewruan", "Den", "WanTBeeR", "Kurdt_Kobain", "Сергей",
-    "За нашу Советскую Родину", "здесь был Серж", "Jora",
+    "За нашу Советскую Родину", "здесь был Серж", "Jora", "Bart555", "RuGvid",
 }
 panel_local = [name for name in panel if name not in upstream_only]
 print("СЧЁТЫ", len(readme), len(menu), len(panel_local), int(readme_section))

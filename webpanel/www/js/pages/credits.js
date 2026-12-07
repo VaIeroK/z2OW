@@ -429,6 +429,23 @@ export function renderCredits() {
         <div class="credits-name">Jora</div>
         <p class="desc">Спасибо за поддержку проекта z2k и проверок на роутерах перед выпуском.</p>
       </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор z2k</div>
+        <div class="credits-name">Bart555</div>
+        <p class="desc">
+          Bart555, на школьной доске в Спрингфилде кто-то 555 раз написал мелом
+          «Я больше не буду перезагружать роутер на самом интересном месте».
+          Почерк знакомый. Спасибо за донат!
+        </p>
+      </div>
+      <div class="card credits-card sponsor-card">
+        <div class="credits-badge sponsor-badge">${_icons.heart} Спонсор z2k</div>
+        <div class="credits-name">RuGvid</div>
+        <p class="desc">
+          RuGvid — за тихое волшебство, которое дома замечают по одной фразе:
+          «Да всё грузится, а что?» Спасибо, что помогаешь нам слышать её почаще.
+        </p>
+      </div>
     </div>
   `;
 }
