@@ -327,6 +327,33 @@
       "status": "included",
       "target": "p-88.22",
       "reason": "Шесть голосовых стратегий Discord адаптированы к отправке пакетов из очереди OpenWrt."
+    },
+    {
+      "tag": "p-88.23",
+      "seq": 201,
+      "status": "included",
+      "target": "p-88.27",
+      "reason": "Благодарность Bart555 добавлена в секцию upstream в веб-панели."
+    },
+    {
+      "tag": "p-88.24",
+      "seq": 202,
+      "status": "included",
+      "target": "p-88.27",
+      "reason": "Благодарность RuGvid добавлена в секцию upstream в веб-панели."
+    },
+    {
+      "tag": "p-88.25",
+      "seq": 203,
+      "status": "included",
+      "target": "p-88.27",
+      "reason": "Общий доменный ключ перенесён в штатные пулы, панель и миграцию состояния OpenWrt."
+    },
+    {
+      "tag": "p-88.26",
+      "seq": 204,
+      "status": "not applicable",
+      "reason": "Резервное реле и автоматический выбор транспорта реализованы для Go-клиента upstream. OpenWrt использует собственный Rust-прокси без upstream-реле."
     }
   ]
 }
