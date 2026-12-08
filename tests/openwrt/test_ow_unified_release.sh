@@ -1231,6 +1231,9 @@ mkdir -p "$HEALTH_SYS/etc/z2k/state" "$HEALTH_SYS/usr/lib/z2k" \
 printf 'tag=p-86.2\nseq=127\n' > "$HEALTH_SYS/etc/z2k/state/installed-release"
 printf 'previous payload\n' > "$HEALTH_SYS/usr/lib/z2k/version.txt"
 make_artifact "$HEALTH_STAGE"
+mkdir -p "$HEALTH_STAGE/usr/lib/z2k/lua" "$HEALTH_SYS/usr/lib/z2k/lua"
+printf 'старый ротатор\n' > "$HEALTH_SYS/usr/lib/z2k/lua/z2k-modern-core.lua"
+printf 'новый ротатор\n' > "$HEALTH_STAGE/usr/lib/z2k/lua/z2k-modern-core.lua"
 cat > "$HEALTH_STAGE/etc/init.d/z2k" <<EOF
 #!/bin/sh
 case "\$1" in
@@ -1279,6 +1282,23 @@ tar -czf "$T/dist/health-rootfs.tar.gz" -C "$HEALTH_STAGE" usr etc opt
 prepare_manifest "$T/dist/health-rootfs.tar.gz" "$T/health-UPDATES.json"
 export Z2K_OW_SYSROOT="$HEALTH_SYS" Z2K_OW_MANIFEST_PATH="$T/health-UPDATES.json"
 export Z2K_OW_ARTIFACT_PATH="$T/dist/health-rootfs.tar.gz" Z2K_OW_TEST_HEALTHCHECK=1
+_out="$( (
+    eval "$(sed -n '/^z2k_ow_apply_staged_tree() {/,/^}/p' "$REPO/platform/openwrt/release.sh" |
+        sed '1s/^z2k_ow_apply_staged_tree/_apply_signed_tree/')"
+    z2k_ow_apply_staged_tree() {
+        _apply_signed_tree "$@" || return 1
+        printf 'подменённый ротатор\n' > "$HEALTH_SYS/usr/lib/z2k/lua/z2k-modern-core.lua"
+    }
+    z2k_ow_install_release "$_CURRENT_TAG"
+) 2>&1)"; _rc=$?
+if [ "$_rc" -ne 0 ] \
+    && _state_is_release p-86.2 127 "$HEALTH_SYS/etc/z2k/state/installed-release" \
+    && grep -Fxq 'старый ротатор' "$HEALTH_SYS/usr/lib/z2k/lua/z2k-modern-core.lua" \
+    && printf '%s\n' "$_out" | grep -q 'сверка ротатора, панели и штатных стратегий'; then
+    _t_ok "подмена файла после распаковки откатывает установку"
+else
+    _t_bad "подмена файла прошла проверку: rc=$_rc output=$_out"
+fi
 touch "$HEALTH_SERVICE_FAIL"
 _out="$(z2k_ow_install_release "$_CURRENT_TAG" 2>&1)"; _rc=$?
 if [ "$_rc" -ne 0 ] \

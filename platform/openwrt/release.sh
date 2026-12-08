@@ -646,6 +646,38 @@ z2k_ow_apply_staged_tree() {
     done < "$_paths"
 }
 
+# Сверяем код ротатора, экраны и штатные пулы, которые лежат в архиве
+# выбранного выпуска. При прямой переустановке читаем их из архива без
+# второй распаковки на флеш, пока прежний релиз ещё доступен для отката.
+z2k_ow_payload_identity() {
+    local _id_list="$1" _id_root="$2" _id_archive="${3:-}" _id_rel _id_path _id_hash
+    [ -r "$_id_list" ] || return 1
+    for _id_rel in \
+        usr/lib/z2k/lua/z2k-modern-core.lua \
+        usr/lib/z2k/lua/z2k-state-persist.lua \
+        usr/lib/z2k/www/index.html \
+        usr/lib/z2k/www/js/pages/strategies.js \
+        usr/lib/z2k/www/js/state-model.js \
+        usr/lib/z2k/webpanel/cgi/actions.sh \
+        usr/lib/z2k/extra_strats/TCP/RKN/Strategy.txt \
+        usr/lib/z2k/extra_strats/TCP/YT/Strategy.txt \
+        usr/lib/z2k/extra_strats/TCP/YT_GV/Strategy.txt \
+        usr/lib/z2k/extra_strats/UDP/YT/Strategy.txt; do
+        grep -Fxq "$_id_rel" "$_id_list" || continue
+        _id_path="${_id_root%/}/$_id_rel"
+        if [ -n "$_id_archive" ]; then
+            _id_hash=$({ tar -xOzf "$_id_archive" "$_id_rel" && printf '\nПроверен файл архива\n'; } \
+                | sha256sum | awk '{print $1}')
+        else
+            [ -f "$_id_path" ] && [ ! -L "$_id_path" ] || return 1
+            _id_hash=$({ cat "$_id_path" && printf '\nПроверен файл архива\n'; } \
+                | sha256sum | awk '{print $1}')
+        fi
+        [ "${#_id_hash}" -eq 64 ] || return 1
+        printf '%s  %s\n' "$_id_hash" "$_id_rel"
+    done
+}
+
 z2k_ow_cleanup_transaction() {
     _paths="$1" _transaction_id="$2" _failed=0
     while IFS= read -r _rel; do
@@ -1802,6 +1834,14 @@ _z2k_ow_install_release_locked() {
         z2k_ow_extract_target_payload "$_archive" "$_stage" "$_work/archive-list" "$_work" "$_tmp_work" \
             || { z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work"; return 1; }
     fi
+    local _expected_identity _installed_identity
+    if [ "$_same_artifact_reinstall" = 1 ]; then
+        _expected_identity=$(z2k_ow_payload_identity "$_work/archive-list" "" "$_archive") \
+            || { z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work"; return 1; }
+    else
+        _expected_identity=$(z2k_ow_payload_identity "$_work/archive-list" "$_stage") \
+            || { z2k_ow_cleanup_install_workspace "$_work" "$_tmp_work"; return 1; }
+    fi
     # Проверить постоянное хранилище до установки пакетов: менеджер пакетов меняет
     # overlay, поэтому отказ по недостатку места должен наступить раньше.
     if [ "$_same_artifact_reinstall" = 1 ]; then
@@ -1909,6 +1949,12 @@ _z2k_ow_install_release_locked() {
             z2k_ow_rollback_install "применение файлов"
             return 1
         fi
+    fi
+
+    if ! _installed_identity=$(z2k_ow_payload_identity "$_work/archive-list" "$(z2k_ow_path /)") \
+        || [ "$_installed_identity" != "$_expected_identity" ]; then
+        z2k_ow_rollback_install "сверка ротатора, панели и штатных стратегий"
+        return 1
     fi
 
     # procd stop/start hooks используют тот же lock; транзакционный маркер
