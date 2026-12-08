@@ -20,6 +20,7 @@ assert_contains "зовёт launcher apply" "$Z2K_CRON_TAB" "/r/platform/openwrt
 assert_eq "one upstream full list refresh row" "1" "$(grep -c 'z2k-lists' "$Z2K_CRON_TAB")"
 assert_contains "full list refresh keeps upstream 04:00 schedule" "$Z2K_CRON_TAB" "0 4 * * *"
 assert_contains "full list refresh calls native list adapter" "$Z2K_CRON_TAB" "/r/platform/openwrt/list-refresh.sh"
+assert_contains "превью проверяются каждые 15 минут" "$Z2K_CRON_TAB" "*/15 * * * * sh /r/platform/openwrt/ytimg-check.sh check # z2k-ytimg"
 assert_contains "WARP list cron disables the legacy VPS fetch layer" "$Z2K_CRON_TAB" "Z2K_FETCH_VPS_OUT=1"
 assert_eq "legacy strategy telemetry cron row is retired on schedule convergence" "0" "$(grep -c 'z2k-stats-upload' "$Z2K_CRON_TAB" || true)"
 assert_contains "чужое цело" "$Z2K_CRON_TAB" "/bin/true"
@@ -44,6 +45,7 @@ assert_eq "идемпотентность" "1" "$(grep -c 'z2k-updater' "$Z2K_CR
 z2k_ow_cron_remove >/dev/null 2>&1
 assert_eq "наша убрана" "0" "$(grep -c 'z2k-updater' "$Z2K_CRON_TAB" || true)"
 assert_eq "full list refresh removed with owned schedule" "0" "$(grep -c 'z2k-lists' "$Z2K_CRON_TAB" || true)"
+assert_eq "расписание проверки превью удалено" "0" "$(grep -c 'z2k-ytimg' "$Z2K_CRON_TAB" || true)"
 assert_eq "legacy strategy telemetry cron row stays retired" "0" "$(grep -c 'z2k-stats-upload' "$Z2K_CRON_TAB" || true)"
 assert_contains "чужая осталась" "$Z2K_CRON_TAB" "/bin/true"
 rm -f "$Z2K_CRON_TAB"

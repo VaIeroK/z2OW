@@ -487,6 +487,8 @@ _z2k_ow_stop_service_impl() {
     # starting-маркер (зависший старт + stop = чисто).
     : > "$Z2K_RUN/stopping" 2>/dev/null || _rc=1
     rm -f "${Z2K_CORE_READY:-$Z2K_RUN/core-ready}" "$Z2K_RUN/starting" 2>/dev/null
+    [ ! -r "$Z2K_ROOT/platform/openwrt/ytimg-check.sh" ] ||
+        sh "$Z2K_ROOT/platform/openwrt/ytimg-check.sh" remove || _rc=1
     z2k_ow_tiktok_stop || _rc=1
     # Drain the engine-owned live file before teardown; a second pass below
     # catches an append racing the first pass while procd is stopping nfqws2.

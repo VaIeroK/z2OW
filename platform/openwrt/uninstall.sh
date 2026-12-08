@@ -437,6 +437,8 @@ z2k_ow_uninstall() (
             sh "${Z2K_ROOT:-/usr/lib/z2k}/z2k-agh-sync.sh" remove || _rc=1
     fi
     z2k_ow_insta_uninstall || _rc=1
+    [ ! -r "$Z2K_ROOT/platform/openwrt/ytimg-check.sh" ] ||
+        sh "$Z2K_ROOT/platform/openwrt/ytimg-check.sh" remove || _rc=1
     z2k_ow_tiktok_uninstall || _rc=1
     # Remove only exactly-owned legacy DNS routing, without touching the
     # resolver package itself. A failed attempt must not remove foreign DNS.
