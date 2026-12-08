@@ -119,6 +119,13 @@ dnsmasq_config() {
                 done ;;
         esac
     done < "$work/includes"
+    # OpenWrt также передаёт динамический список вышестоящих DNS отдельным
+    # файлом. Его правила участвуют в проверке конкретной зоны.
+    sed -n 's/^servers-file=//p' "$work/config" > "$work/server-files"
+    while IFS= read -r path; do
+        case "$path" in /*) ;; *) return 1 ;; esac
+        [ -r "$path" ] && cat "$path" >> "$work/config" || return 1
+    done < "$work/server-files"
 }
 
 manual_record() {
