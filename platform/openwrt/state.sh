@@ -9,7 +9,7 @@
 # tmp-file + rename writes. Keep that protocol here so the daemon never sees a
 # partially rewritten state file.
 Z2K_QUIC_STATE_MIGRATION_MARKER="${Z2K_QUIC_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/quic-pool-key-migrated}"
-Z2K_HOST_STATE_MIGRATION_MARKER="${Z2K_HOST_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-sld-v3.done}"
+Z2K_HOST_STATE_MIGRATION_MARKER="${Z2K_HOST_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/domain-sld-v4.done}"
 Z2K_VOICE_STATE_MIGRATION_MARKER="${Z2K_VOICE_STATE_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/discord-voice-v6.done}"
 Z2K_POOL_RENUMBER_MIGRATION_MARKER="${Z2K_POOL_RENUMBER_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/pool-renumber-v1.done}"
 Z2K_CUSTOM_BLOB_MIGRATION_MARKER="${Z2K_CUSTOM_BLOB_MIGRATION_MARKER:-${Z2K_STATE:-/etc/z2k/state}/custom-blobs-v1.done}"
@@ -388,14 +388,34 @@ z2k_ow_migrate_pool_renumber() {
     return 0
 }
 
-# Объединить копии состояния перед запуском nfqws2. В штатных доменных пулах
-# собрать записи p-88.22 в общий ключ из двух меток.
+# Номера изменившихся слотов p-88.22–p-88.27 при возврате пулов p-88.18.
+# У одинаковых стратегий номер сохранился. Пользовательские пулы используют
+# свою нумерацию и остаются за пределами этого сброса.
+_z2k_ow_changed_pool_slots() {
+    local _record="${Z2K_OW_INSTALLED_RELEASE_FILE:-${Z2K_STATE:-/etc/z2k/state}/installed-release}"
+    local _custom="${Z2K_EXTRA_STRATEGIES_RUNTIME:-${Z2K_USER_LISTS:-/etc/z2k/user-lists}/custom-strategies}"
+    local _pool _slots
+    grep -Eq '^seq=20[0-5]$' "$_record" 2>/dev/null || return 0
+    while read -r _pool _slots; do
+        if ! grep -qvE '^[[:space:]]*(#|$)' "$_custom/$_pool.txt" 2>/dev/null; then
+            printf '%s:%s ' "$_pool" "$_slots"
+        fi
+    done <<'EOF_POOLS'
+rkn_tcp 1,2,4,5,6,7,8,9,10,11,12,13,14,16,28,33,44,48,52,56
+yt_tcp 2,3,12,21,22,23,24,26,27,29,31,34,35,36,37,39,41
+gv_tcp 4,5,6,9,12,15,18,20,21,26,29,31,32,34,35,38,39
+quic 1,18
+EOF_POOLS
+}
+
+# Повторно собрать доменные ключи перед запуском nfqws2 и один раз сбросить
+# стратегии ytimg.com во всех пулах (p-88.32), включая ручные закрепления.
 z2k_ow_migrate_host_state() {
     [ -f "$Z2K_HOST_STATE_MIGRATION_MARKER" ] && return 0
     local _primary="${STATE_FILE:-${Z2K_AUTOCIRCULAR_DIR:-${Z2K_ETC:-/etc/z2k}/autocircular}/state.tsv}"
     local _fallback="${STATE_FILE_FALLBACK:-${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-${Z2K_AUTOCIRCULAR_FALLBACK_DIR:-${Z2K_TMP:-/tmp/z2k}/autocircular}}/z2k-autocircular-state.tsv}"
     local _legacy="${Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE:-/tmp/z2k-autocircular-state.tsv}"
-    local _files="" _sources="" _locked="" _f _f_attrs _seen="" _rc=0 _merged _tmp _needs=0
+    local _files="" _sources="" _locked="" _f _f_attrs _seen="" _rc=0 _merged _tmp _needs=0 _changed_slots
 
     for _f in "$_primary" "$_fallback" "$_legacy"; do
         case " $_seen " in *" $_f "*) continue ;; esac
@@ -422,10 +442,10 @@ z2k_ow_migrate_host_state() {
     _merged="${Z2K_TMP:-/tmp/z2k}/state.sld.$$"
     if [ "$_rc" = 0 ]; then
         for _f in $_files; do
-            if [ -f "$_f" ] && [ ! -f "$_f.pre-sld-v3" ]; then
+            if [ -f "$_f" ] && [ ! -f "$_f.pre-sld-v4" ]; then
                 _tmp="${_f}.sld.$$"
                 if ! cp -p "$_f" "$_tmp" 2>/dev/null || \
-                   ! mv -f "$_tmp" "$_f.pre-sld-v3" 2>/dev/null; then
+                   ! mv -f "$_tmp" "$_f.pre-sld-v4" 2>/dev/null; then
                     _rc=1
                     break
                 fi
@@ -440,11 +460,23 @@ z2k_ow_migrate_host_state() {
         # берём свежую метку, а на равных оставляем порядок чтения Lua (резерв
         # после основного файла). Закрепление поддомена не расширяем на домен.
         # shellcheck disable=SC2086
-        awk -F '\t' 'BEGIN { OFS="\t" }
+        _changed_slots=$(_z2k_ow_changed_pool_slots)
+        awk -F '\t' -v changed="$_changed_slots" '
+            BEGIN {
+                OFS="\t"
+                num_pools=split(changed,pools," ")
+                for (p=1; p<=num_pools; p++) {
+                    if (split(pools[p],pool,":")!=2) continue
+                    count=split(pool[2],slots,",")
+                    for (n=1; n<=count; n++) reset[pool[1],slots[n]+0]=1
+                }
+            }
             !/^#/ && NF >= 3 {
+                if (($1,$3+0) in reset) next
                 original=tolower($2); host=original; family=""
                 if (host ~ /\|[46]$/) { family=substr(host,length(host)-1); host=substr(host,1,length(host)-2) }
                 sub(/\.$/,"",host)
+                if (host ~ /(^|[.])ytimg[.]com$/) next
                 original=host family
                 if ($1 == "gv_tcp" && ($5 == "auto" || $5 == "") &&
                     host !~ /(^|[.])(googlevideo[.]com|youtube[.]com|gvt1[.]com)$/) next

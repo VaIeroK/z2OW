@@ -13,7 +13,7 @@ export Z2K_TMP="$T/tmp/z2k"
 export Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE="$Z2K_TMP"
 export Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE="$T/legacy/z2k-autocircular-state.tsv"
 mkdir -p "$Z2K_STATE" "$Z2K_TMP" "$(dirname "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE")" || exit 1
-: > "$Z2K_STATE/domain-host-v2.done" # p-88.22 уже мигрировал состояние.
+: > "$Z2K_STATE/domain-sld-v3.done" # p-88.27 уже мигрировал состояние.
 . "$REPO/platform/openwrt/state.sh" || exit 1
 _tab="$(printf '\t')"
 _fallback="$Z2K_TMP/z2k-autocircular-state.tsv"
@@ -26,6 +26,8 @@ printf 'quic\trr2.googlevideo.com|4\t3\t12\tfrozen\n' >> "$_fallback"
 printf 'rkn_tcp\tdiscord.com|4\t3\t80\tfrozen\tkeep.example\n' >> "$STATE_FILE"
 printf 'quic\tdiscord.com|4\t2\t90\tfrozen\nquic\t2001:db8::1|6\t4\t88\tauto\n' >> "$STATE_FILE"
 printf 'quic\tdiscord.com|4\t2\t90\tauto\ncustom\ta.example.net|4\t2\t10\tfrozen\n' >> "$_fallback"
+printf 'yt_tcp\tytimg.com|4\t9\t101\tfrozen\ncustom\tI.YTIMG.COM.|6\t2\t90\tfrozen\n' >> "$STATE_FILE"
+printf 'quic\tcdn.ytimg.com\t4\t90\tauto\n' >> "$_fallback"
 chmod 640 "$STATE_FILE" "$_fallback"
 cp "$STATE_FILE" "$T/original-primary"
 cp "$_fallback" "$T/original-fallback"
@@ -39,10 +41,15 @@ assert_contains "IPv4 untouched" "$STATE_FILE" "rkn_tcp${_tab}1.2.3.4|4${_tab}1"
 assert_contains "литерал IPv6 сохраняется" "$STATE_FILE" "quic${_tab}2001:db8::1|6${_tab}4"
 assert_contains "полное имя в отдельном пуле сохраняется" "$STATE_FILE" "custom${_tab}a.example.net|4${_tab}2"
 assert_eq "поддомены объединены внутри пула и семейства" "8" "$(awk '!/^#/ && NF {n++} END {print n+0}' "$STATE_FILE")"
+if grep -qi 'ytimg[.]com' "$STATE_FILE" "$_fallback"; then
+    _t_bad "сброс ytimg не охватил все пулы и семейства"
+else
+    _t_ok "сброс ytimg удалил также замки и старые ключи поддоменов"
+fi
 assert_contains "замок видеокэша не замораживает весь домен" "$STATE_FILE" "quic${_tab}googlevideo.com|4${_tab}3${_tab}12${_tab}auto"
 assert_eq "persistent/fallback copies agree" "$(_cksum_data "$STATE_FILE")" "$(_cksum_data "$_fallback")"
-assert_eq "primary backup preserved" "$(_cksum_data "$T/original-primary")" "$(_cksum_data "$STATE_FILE.pre-sld-v3")"
-assert_eq "fallback backup preserved" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v3")"
+assert_eq "primary backup preserved" "$(_cksum_data "$T/original-primary")" "$(_cksum_data "$STATE_FILE.pre-sld-v4")"
+assert_eq "fallback backup preserved" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v4")"
 assert_eq "source mode preserved" "640" "$(stat -c '%a' "$STATE_FILE" 2>/dev/null)"
 assert_file "completion marker" "$Z2K_HOST_STATE_MIGRATION_MARKER"
 
@@ -73,7 +80,26 @@ assert_eq "после неполной замены нет маркера" "0" "
 z2k_ow_migrate_host_state || _t_bad "повтор после неполной замены"
 assert_eq "повтор восстановил обе копии" "$_before" "$(cksum "$STATE_FILE")"
 assert_eq "копии совпадают после повтора" "$(_cksum_data "$STATE_FILE")" "$(_cksum_data "$_fallback")"
-assert_eq "снимок fallback не перезаписан" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v3")"
+assert_eq "снимок fallback не перезаписан" "$(_cksum_data "$T/original-fallback")" "$(_cksum_data "$_fallback.pre-sld-v4")"
+
+# Номера изменившихся штатных слотов больше не считаются подтверждёнными.
+rm -f "$Z2K_HOST_STATE_MIGRATION_MARKER"
+export Z2K_OW_INSTALLED_RELEASE_FILE="$Z2K_STATE/installed-release"
+export Z2K_EXTRA_STRATEGIES_RUNTIME="$T/custom"
+mkdir -p "$Z2K_EXTRA_STRATEGIES_RUNTIME"
+printf 'tag=p-88.27\nseq=205\n' > "$Z2K_OW_INSTALLED_RELEASE_FILE"
+printf -- '--filter-tcp=443\n' > "$Z2K_EXTRA_STRATEGIES_RUNTIME/yt_tcp.txt"
+printf 'rkn_tcp\tchanged.example|4\t4\t10\tfrozen\nrkn_tcp\tstable.example|4\t3\t11\tfrozen\nyt_tcp\tcustom.example|4\t2\t12\tfrozen\nother\tnotytimg.com|4\t2\t10\tfrozen\n' > "$STATE_FILE"
+printf 'quic\tchanged.example|4\t18\t10\tfrozen\n' > "$_fallback"
+z2k_ow_migrate_host_state || _t_bad "перенос сохранённых номеров p-88.27"
+if grep -q 'changed.example' "$STATE_FILE"; then _t_bad "изменившиеся слоты остались закреплены"; else _t_ok; fi
+assert_contains "неизменившийся слот сохранил замок" "$STATE_FILE" "rkn_tcp${_tab}stable.example|4${_tab}3${_tab}11${_tab}frozen"
+assert_contains "пользовательский пул сохранил свою нумерацию" "$STATE_FILE" "yt_tcp${_tab}custom.example|4${_tab}2${_tab}12${_tab}frozen"
+assert_contains "похожий домен не попал в сброс ytimg" "$STATE_FILE" "other${_tab}notytimg.com|4"
+printf 'yt_tcp\tytimg.com|4\t11\t20\tfrozen\n' >> "$STATE_FILE"
+z2k_ow_migrate_host_state || _t_bad "повтор после нового автоподбора ytimg"
+assert_contains "новое закрепление ytimg пережило повторный старт" "$STATE_FILE" "yt_tcp${_tab}ytimg.com|4${_tab}11"
+rm -f "$Z2K_OW_INSTALLED_RELEASE_FILE" "$Z2K_EXTRA_STRATEGIES_RUNTIME/yt_tcp.txt"
 
 # The migration is called only after runtime preflight and before the procd
 # core instance, through the existing OpenWrt state adapter.
@@ -92,7 +118,7 @@ fi
 # A pre-86.2 install may have only the old /tmp fallback. Migration must seed
 # the new canonical persistent path, which the Lua runtime reads after upgrade.
 rm -f "$STATE_FILE" "$_fallback" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE" \
-    "$STATE_FILE.pre-sld-v3" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE.pre-sld-v3" \
+    "$STATE_FILE.pre-sld-v4" "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE.pre-sld-v4" \
     "$Z2K_HOST_STATE_MIGRATION_MARKER"
 printf 'rkn_tcp\tlegacy.example.com\t7\t789\tauto\n' \
     > "$Z2K_AUTOCIRCULAR_LEGACY_FALLBACK_OVERRIDE"

@@ -44,8 +44,6 @@ z2k_ow_optbase() {
     for _b in "tls_max_ru:tls_clienthello_max_ru.bin" \
                "tls_clienthello_14:tls_clienthello_14.bin" \
                "tls_clienthello_www_google_com:tls_clienthello_www_google_com.bin" \
-               "tls_clienthello_www_google_com_2:tls_clienthello_www_google_com_2.bin" \
-               "tls_clienthello_www_google_com_3:tls_clienthello_www_google_com_3.bin" \
                "stun:stun.bin" \
                "tls_clienthello_4pda_to:tls_clienthello_4pda_to.bin" \
                "tls_clienthello_vk_com:tls_clienthello_vk_com.bin" \
