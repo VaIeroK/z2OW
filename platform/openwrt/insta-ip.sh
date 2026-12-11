@@ -12,6 +12,23 @@ Z2K_META_PENDING="${Z2K_META_PENDING:-${Z2K_INSTA_HOSTS_FILE%/*}/meta-dns-pendin
 Z2K_META_HOSTS_FILE="${Z2K_META_HOSTS_FILE:-${Z2K_RUN:-/tmp/z2k/runtime}/meta-sni/hosts}"
 Z2K_META_DNS_EVENTS_DIR="${Z2K_META_DNS_EVENTS_DIR:-${Z2K_RUN:-/tmp/z2k/runtime}/meta-dns-events}"
 
+z2k_ow_meta_refresh_lock() {
+    local lock="${Z2K_RUN:-${Z2K_INSTA_HOSTS_FILE%/*}}/meta-refresh.lock"
+    mkdir -p "${lock%/*}" || return 1
+    # flock доступен на части сборок OpenWrt. Для остальных работает noclobber.
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$lock.flock"
+        flock -n 9
+        return $?
+    fi
+    (set -C; printf '%s\n' "$$" > "$lock") 2>/dev/null || return 1
+    Z2K_META_REFRESH_LOCK=$lock
+}
+
+z2k_ow_meta_refresh_unlock() {
+    [ -z "${Z2K_META_REFRESH_LOCK:-}" ] || rm -f "$Z2K_META_REFRESH_LOCK"
+}
+
 z2k_ow_insta_registered() {
     "$Z2K_INSTA_UCI_BIN" -q show dhcp 2>/dev/null | tr -d "'\"" |
         awk -v path="$Z2K_INSTA_HOSTS_FILE" '/[.]addnhosts=/ {

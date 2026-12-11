@@ -11,8 +11,8 @@
 # bypassing DPI" and rotates a perfectly working strategy needlessly.
 #
 # This script: hits the VPS /resolve endpoint (HMAC-authenticated),
-# rewrites `ip host` entries for known Meta hostnames and flushes stale
-# conntrack so apps reconnect through new IPs.
+# rewrites `ip host` entries for the 14 hostnames in HOSTS on Keenetic, and
+# flushes stale conntrack so apps reconnect through new IPs.
 #
 # Honors:
 #  - Z2K_INSTA_IP_REFRESH=0 in /opt/zapret2/config  →  skip
@@ -42,11 +42,10 @@ chmod 700 /tmp/z2k-log 2>/dev/null
 CONFIG="${CONFIG_FILE:-${Z2K_CONFIG:-/opt/zapret2/config}}"
 mode="${1:-refresh}"
 case "$mode" in refresh|retry) ;; *) exit 2 ;; esac
-refresh_lock=
 probe_dir=
 agh_sync_on_exit() {
     [ -z "$probe_dir" ] || rm -rf "$probe_dir"
-    [ -z "$refresh_lock" ] || rm -f "$refresh_lock"
+    if [ "${INSTA_BACKEND:-keenetic}" = openwrt ]; then z2k_ow_meta_refresh_unlock; fi
     _agh_dir="${ZAPRET2_DIR:-$(dirname "$CONFIG")}"
     if [ "${INSTA_BACKEND:-keenetic}" != openwrt ] && [ -r "$_agh_dir/z2k-agh-sync.sh" ]; then
         ZAPRET2_DIR="$_agh_dir" sh "$_agh_dir/z2k-agh-sync.sh" sync || \
@@ -139,23 +138,15 @@ if [ "${Z2K_PLATFORM:-keenetic}" = openwrt ]; then
         [ -s "$Z2K_META_PENDING" ] && [ ! -L "$Z2K_META_PENDING" ] || exit 0
     fi
     # Ночной запуск, cron и диагностика могут совпасть. Берём общий lock до UCI.
-    _lock="${Z2K_RUN:-${Z2K_INSTA_HOSTS_FILE%/*}}/meta-refresh.lock"
-    mkdir -p "${_lock%/*}" || exit 1
-    if command -v flock >/dev/null 2>&1; then
-        exec 9>"$_lock.flock"
-        flock -n 9 || exit 1
-    else
-        if ! (set -C; printf '%s\n' "$$" > "$_lock") 2>/dev/null; then
-            log "обновление DNS Meta уже выполняется"
-            exit 1
-        fi
-        refresh_lock=$_lock
+    if ! z2k_ow_meta_refresh_lock; then
+        log "обновление DNS Meta уже выполняется"
+        exit 1
     fi
+    INSTA_BACKEND="openwrt"
     if ! z2k_ow_insta_prepare; then
         log "OpenWrt dnsmasq host-record backend is unavailable"
         exit 1
     fi
-    INSTA_BACKEND="openwrt"
     static_hosts="$HOSTS i.instagram.com"
     observed_hosts=''
     if [ -f "$Z2K_META_HOSTS_FILE" ] && [ ! -L "$Z2K_META_HOSTS_FILE" ]; then
