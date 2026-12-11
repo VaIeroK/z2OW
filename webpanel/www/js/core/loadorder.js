@@ -21,7 +21,7 @@ export async function refreshStatus() {
     const s = await apiGet("/status");
     if (_stale("status", seq)) return;
     renderStatusGrid(s);
-    applyCapabilities(s);
+    applyPanelStatus(s);
   } catch (e) {
     if (_stale("status", seq)) return;
     // ОТКАЗ ЧТЕНИЯ — НЕ ПОВОД ОСТАВИТЬ ЧЕЛОВЕКА БЕЗ ДЕЙСТВИЙ.
@@ -54,6 +54,12 @@ export async function refreshStatus() {
     // «Перезапустить» — ровно то, что помогает. Вердикт при этом честный.
     syncServiceButtons(undefined);
   }
+}
+
+export function applyPanelStatus(s) {
+  applyCapabilities(s);
+  window.__z2kBrandStatus = s;
+  try { window.__z2kApplyBranding?.(s); } catch (_) { /* оформление необязательно */ }
 }
 
 function renderStatusGrid(s) {

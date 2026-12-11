@@ -1,5 +1,7 @@
 import { closeNavMore } from "./chrome.js";
 import { $app, $nav, escapeHtml, observeDisclosures } from "./core/dom.js";
+import { apiGet } from "./core/api.js";
+import { applyPanelStatus } from "./core/loadorder.js";
 import { motion } from "./motion.js";
 import { renderStrategies } from "./pages/credits.js";
 import { renderCreditsPage } from "./pages/credits-openwrt.js";
@@ -202,6 +204,9 @@ export function navigate() {
   _previousTabPosition = previousTabPosition;
   _activeRoute = name;
   const token = ++_navigationToken;
+  if (token === 1 && name !== "dashboard") {
+    apiGet("/status").then(applyPanelStatus).catch(() => {});
+  }
   // Маршрутов больше, чем пунктов меню: подвкладка — тоже адрес, но своего
   // пункта у неё нет. Без подмены переход на такой адрес не подсвечивал бы
   // в меню ничего.

@@ -19,8 +19,6 @@
 import { initDrawer, initSidebar, initTheme } from "./js/chrome.js";
 import { motion } from "./js/motion.js";
 import { navigate, refreshRouteTitle, setRouteBrandName } from "./js/router.js";
-import { apiGet } from "./js/core/api.js";
-import { applyCapabilities } from "./js/core/loadorder.js";
 import { initChosenSelects } from "./js/core/chosen-select.js";
 
 motion.init();
@@ -31,7 +29,7 @@ initChosenSelects();
 
 window.__z2kRefreshRouteTitle = refreshRouteTitle;
 window.__z2kSetRouteBrandName = setRouteBrandName;
-if (!location.hash) location.hash = "#/dashboard";
+if (!location.hash) history.replaceState(null, "", "#/dashboard");
 navigate();
 
 // Visual identity is optional. A content blocker may reject this separate
@@ -43,13 +41,3 @@ identityScript.src = "/js/core/identity.js?v=p-86.13";
 identityScript.dataset.optionalPanelModule = "true";
 identityScript.onerror = () => {};
 document.head.appendChild(identityScript);
-
-// Platform capabilities для nav (Stage 6): status is an enhancement, never a
-// prerequisite for the first route or OpenWrt identity.
-apiGet("/status").then((s) => {
-  applyCapabilities(s);
-  window.__z2kBrandStatus = s;
-  try {
-    if (typeof window.__z2kApplyBranding === "function") window.__z2kApplyBranding(s);
-  } catch (_) { /* optional visual identity must not affect route rendering */ }
-}).catch(() => {});

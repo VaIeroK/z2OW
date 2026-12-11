@@ -95,6 +95,41 @@ async function main() {
   await refreshing;
   assert.equal(element('state-freeze-visible').disabled, false);
   context.loadState = loadState;
+
+  calls = []; refreshes = 0;
+  let finishFirstWrite;
+  context.apiPost = async (url, payload) => {
+    calls.push({url, payload});
+    if (calls.length === 1) await new Promise(resolve => { finishFirstWrite = resolve; });
+    return {ok: true};
+  };
+  context.selected = { value: '1', dataset: {key:'gv_tcp', host:'googlevideo.com|4', mode:'auto'} };
+  context.freezeButton = { dataset: {key:'gv_tcp', host:'googlevideo.com|4', strategy:'2', frozen:'0'} };
+  const selectWrite = run('stateChooseStrategy(selected)');
+  await Promise.resolve();
+  const freezeWrite = run('stateToggleFreeze(freezeButton)');
+  assert.equal(calls.length, 1, 'запись строки ждёт предыдущий запрос');
+  finishFirstWrite();
+  await Promise.all([selectWrite, freezeWrite]);
+  assert.deepEqual(calls.map(c => [c.payload.strategy, c.payload.mode]), [['1','auto'], ['1','frozen']]);
+  assert.equal(refreshes, 1, 'одна загрузка по завершении записи');
+
+  calls = [];
+  let finishReadback;
+  context.apiPost = async (url, payload) => { calls.push({url, payload}); return {ok:true}; };
+  context.pauseReadback = () => new Promise(resolve => { finishReadback = resolve; });
+  run('loadState = () => pauseReadback()');
+  const locked = run('stateToggleFreeze(freezeButton)');
+  for (let i=0; i<10 && !finishReadback; i++) await Promise.resolve();
+  assert.equal(typeof finishReadback, 'function');
+  const firstReadback = finishReadback;
+  const selectedAfterFreeze = run('stateChooseStrategy(selected)');
+  for (let i=0; i<10 && finishReadback===firstReadback; i++) await Promise.resolve();
+  assert.deepEqual(calls.map(c => [c.payload.strategy, c.payload.mode]), [['2','frozen'], ['1','frozen']]);
+  assert.notEqual(finishReadback, firstReadback, 'новая запись проходит до завершения предыдущего чтения');
+  firstReadback();
+  finishReadback();
+  await Promise.all([locked, selectedAfterFreeze]);
   console.log('PASS: filtering, pools, unfreeze, empty, cancellation, snapshot, busy, failure and chunking');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

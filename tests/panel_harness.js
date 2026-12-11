@@ -5,6 +5,8 @@ const fs = require("fs");
 const path = process.argv[2];
 const routes = process.argv.slice(3);
 const BRAND_CASE = process.env.Z2K_BRAND_CASE || "";
+const checkBoot = process.env.Z2K_PANEL_BOOT_TEST === "1";
+const apiCalls = [];
 
 const errors = [];
 const domById = new Map();
@@ -150,8 +152,17 @@ if (BRAND_CASE) {
   const favicon = domById.get("brand-favicon"); favicon.rel = "icon";
   const mask = domById.get("brand-mask-icon"); mask.rel = "mask-icon";
 }
-global.location = { hash: "#/dashboard", href: "http://r/", reload(){} };
-global.history = { replaceState(){}, pushState(){} };
+let hash = checkBoot ? "" : "#/dashboard";
+global.location = {
+  get hash() { return hash; },
+  set hash(value) {
+    if (value === hash) return;
+    hash = value;
+    if (checkBoot) setImmediate(() => global.__nav?.());
+  },
+  href: "http://r/", reload(){},
+};
+global.history = { replaceState(_, __, value){ hash = value; }, pushState(){} };
 // Заглушки задаются ЯВНО и перекрывают хостовые, даже если node их предоставляет.
 // Иначе тест зависит от версии node: локальный v25 отдаёт настоящий
 // sessionStorage, и падение «sessionStorage is not defined» вылезло только на
@@ -333,6 +344,7 @@ if (process.env.Z2K_TEST_TG_CARD === "1") {
   };
 }
 global.fetch = async (url) => {
+  if (checkBoot) apiCalls.push(String(url).split("?")[0]);
   const p = String(url).replace(/^.*\/cgi-bin\/api/, "").split("?")[0];
   const body = FIXTURES[p] || { ok:true };
   // Строковая фикстура — text/plain эндпоинт (/warp/devices): text() отдаёт как есть.
@@ -345,6 +357,15 @@ try { new Function(fs.readFileSync(path, "utf8"))(); }
 catch (e) { console.log("ЗАГРУЗКА УПАЛА: " + e.message); process.exit(1); }
 
 (async () => {
+  if (checkBoot) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    for (const path of ["/status", "/tcp16", "/update/status"]) {
+      const count = apiCalls.filter(url => url.endsWith(path) && !url.endsWith("/update" + path)).length;
+      if (count !== 1) errors.push(`${path}: при открытии выполнено запросов ${count}`);
+    }
+    console.log(errors.join("\n") || "Дашборд запрашивает каждую карточку один раз");
+    process.exit(errors.length ? 1 : 0);
+  }
   for (const r of routes) {
     global.location.hash = "#/" + r;
     const before = errors.length;

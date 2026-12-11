@@ -36,6 +36,13 @@ for r in $ROUTES; do
     else no "страница #/$r НЕ отрисовалась"; fi
 done
 
+if out=$(Z2K_PANEL_BOOT_TEST=1 node "$ROOT/tests/panel_harness.js" "$JS" 2>&1); then
+    ok "первая загрузка запрашивает каждую карточку дашборда один раз"
+else
+    printf '%s\n' "$out"
+    no "неверное количество запросов при открытии дашборда"
+fi
+
 DIAG="$ROOT/webpanel/www/js/pages/diag.js"
 for _feature in 'id="dns-run"' 'id="dns-own-save"' 'apiPost("/dns/check"' 'apiPostText("/dns/own"'; do
     if grep -Fq -- "$_feature" "$DIAG"; then ok "DNS-диагностика панели: $_feature"
