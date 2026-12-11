@@ -149,7 +149,8 @@ _consumer_dead() {
 # --- 1. всё хорошо: start rc 0 + started rc 0 + ready создан ---
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/tcpdump"
 chmod +x "$T/bin/tcpdump"
-export WS_USER="$(id -un)"
+WS_USER="$(id -un)"
+export WS_USER
 _run
 assert_contains "happy rc 0" "$T/calls" "rc=0"
 assert_contains "happy instance" "$T/calls" "instance:z2k"
