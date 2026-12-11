@@ -365,10 +365,10 @@ _z2k_ow_start_service_impl() {
     # procd does not inherit this init shell's adapter environment. The Lua
     # persistence module must receive the OpenWrt state paths explicitly.
     procd_set_param env \
-        "Z2K_META_HOSTS_FILE=$_meta_hosts" "Z2K_META_DNS_EVENTS_DIR=$_meta_events" \
         "Z2K_GVSUB_STATUS=$Z2K_GVSUB_STATUS" \
         "Z2K_STATE_DIR_OVERRIDE=${Z2K_STATE_DIR_OVERRIDE:-$Z2K_AUTOCIRCULAR_DIR}" \
-        "Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE=${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-$Z2K_AUTOCIRCULAR_FALLBACK_DIR}"
+        "Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE=${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-$Z2K_AUTOCIRCULAR_FALLBACK_DIR}" \
+        "Z2K_META_HOSTS_FILE=$_meta_hosts" "Z2K_META_DNS_EVENTS_DIR=$_meta_events"
     procd_set_param pidfile "$Z2K_RUN/nfqws2.pid"
     # Bounded recovery belongs to procd, not a second shell watchdog.  Five
     # crashes in one hour open the circuit until an explicit start/restart.

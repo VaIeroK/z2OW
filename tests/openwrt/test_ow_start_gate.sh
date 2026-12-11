@@ -147,11 +147,19 @@ _consumer_dead() {
 }
 
 # --- 1. всё хорошо: start rc 0 + started rc 0 + ready создан ---
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/tcpdump"
+chmod +x "$T/bin/tcpdump"
+export WS_USER="$(id -un)"
 _run
 assert_contains "happy rc 0" "$T/calls" "rc=0"
 assert_contains "happy instance" "$T/calls" "instance:z2k"
 assert_contains "nfqws получает путь состояния GVSUB и каталоги Lua" "$T/calls" \
     "param:env Z2K_GVSUB_STATUS=$T/tmp/gvsub.json Z2K_STATE_DIR_OVERRIDE=$T/etc/autocircular Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE=$T/tmp/autocircular"
+assert_contains "procd запускает отдельный наблюдатель DNS Meta" "$T/calls" "instance:meta-dns"
+assert_contains "procd запускает скрипт наблюдателя в режиме observe" "$T/calls" \
+    "param:command /bin/sh $Z2K_ROOT/platform/openwrt/meta-dns.sh observe"
+assert_contains "nfqws получает пути общего окна Meta" "$T/calls" \
+    "Z2K_META_HOSTS_FILE=$T/run/meta-sni/hosts Z2K_META_DNS_EVENTS_DIR=$T/run/meta-dns-events"
 assert_contains "happy tg" "$T/calls" "tg:1"
 assert_contains "happy rt" "$T/calls" "rt:1"
 assert_contains "happy warp" "$T/calls" "warp:1"

@@ -155,7 +155,10 @@ fi
 # Frontend: common capability visibility and generic brand projection.
 assert_contains "js: caps helper" "$REPO/webpanel/www/js/core/loadorder.js" "applyCapabilities"
 assert_contains "js: toggles hook" "$REPO/webpanel/www/js/pages/toggles.js" "applyCapabilities"
-assert_contains "js: boot hook" "$REPO/webpanel/www/app.js" "applyCapabilities"
+assert_contains "js: начальный переход вне дашборда применяет возможности платформы" \
+    "$REPO/webpanel/www/js/router.js" 'apiGet("/status").then(applyPanelStatus)'
+assert_contains "js: статус дашборда применяет возможности платформы" \
+    "$REPO/webpanel/www/js/core/loadorder.js" 'applyPanelStatus(s);'
 assert_contains "js: optional identity module" "$REPO/webpanel/www/js/core/identity.js" "applyBranding"
 assert_contains "js: optional identity hook" "$REPO/webpanel/www/app.js" "optionalPanelModule"
 if grep -rlE 'openwrt|PLATFORM|capabilit' "$REPO/webpanel/www/js" 2>/dev/null \
