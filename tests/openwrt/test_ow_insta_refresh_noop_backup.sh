@@ -89,7 +89,7 @@ chmod 0755 "$T/bin/curl" "$T/bin/jsonfilter" "$T/bin/uci" "$T/bin/dnsmasq-init"
 # Проверка изолирует транзакцию dnsmasq. TLS-пробы проверяет отдельный тест.
 export Z2K_IP_PROBE=0
 export INSTA_TEST_ROUTE_LOG="$T/resolver.log"
-HOSTS='instagram.com www.instagram.com graph.instagram.com api.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com static.xx.fbcdn.net scontent.xx.fbcdn.net web.whatsapp.com www.whatsapp.com scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com'
+HOSTS='instagram.com www.instagram.com graph.instagram.com api.instagram.com i.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com static.xx.fbcdn.net scontent.xx.fbcdn.net web.whatsapp.com www.whatsapp.com scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com'
 for host in $HOSTS; do printf '57.144.245.32 %s\n' "$host"; done > "$T/state/insta-hosts"
 cp "$T/state/insta-hosts" "$T/state/before"
 : > "$T/config"
@@ -193,6 +193,76 @@ if grep -q 'conntrack flushed for old IPs' "$T/restore-fail.log"; then
     bad "conntrack не должен очищаться при неподтверждённом rollback"
 else
     ok "conntrack не очищается при неподтверждённом rollback"
+fi
+
+# Частичный ответ основного резолвера, окно CDN и целевой повтор.
+cat > "$T/bin/curl" <<'STUB'
+#!/bin/sh
+body= out= url= pinned=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --data) body="$2"; shift 2 ;;
+        --resolve) pinned="$2"; shift 2 ;;
+        -o) out="$2"; shift 2 ;;
+        https://*) url="$1"; shift ;;
+        *) shift ;;
+    esac
+done
+case "$url" in
+    https://109.120.146.246.nip.io:9443/resolve)
+        [ "$pinned" = '109.120.146.246.nip.io:9443:109.120.146.246' ] || exit 2
+        printf '%s\n' "$body" >> "$INSTA_TEST_ROUTE_LOG"
+        case "$body" in
+            *'"i.instagram.com"'*)
+                printf '%s\n' '{"results":{"i.instagram.com":["57.144.245.34"],"new-edge.fbcdn.net":["57.144.245.35"],"unasked.fbcdn.net":["57.144.245.36"],"api.instagram.com":["127.0.0.1"]}}' ;;
+            *) printf '%s\n' '{"results":{"old-edge.fbcdn.net":["57.144.245.37"],"api.instagram.com":["57.144.245.38"]}}' ;;
+        esac ;;
+    *'?name='*)
+        printf '%s\n' "$url" >> "$INSTA_TEST_ROUTE_LOG"
+        case "$url" in
+            *'?name=www.instagram.com&type=A') printf '%s\n' '{}' > "$out" ;;
+            *) exit 22 ;;
+        esac ;;
+    *) exit 22 ;;
+esac
+STUB
+rm -f "$T/bin/cp" "$T/state/cache"
+: > "$INSTA_TEST_ROUTE_LOG"
+printf '%s\n' 'new-edge.fbcdn.net' 'bad.fbcdn.net.attacker.example' > "$T/observed"
+printf '%s\n' '57.144.245.32 i.instagram.com' '57.144.245.30 api.instagram.com' \
+    '57.144.245.22 old-edge.fbcdn.net # z2ow-meta-observed' \
+    '57.144.245.21 user-edge.fbcdn.net # вручную' > "$T/state/insta-hosts"
+run_meta() {
+    Z2K_PLATFORM=openwrt Z2K_ROOT="$REPO" ZAPRET2_DIR="$T" \
+        CONFIG_FILE="$T/config" LOG_FILE="$T/refresh.log" Z2K_STUB_PATH="$T/bin" \
+        Z2K_META_HOSTS_FILE="$T/observed" Z2K_META_PENDING="$T/state/pending" Z2K_INSTA_UCI_MARKER="$T/state/uci-owned" \
+        Z2K_INSTA_HOSTS_FILE="$T/state/insta-hosts" Z2K_INSTA_UCI_BIN="$T/bin/uci" \
+        Z2K_INSTA_DNSMASQ_INIT="$T/bin/dnsmasq-init" Z2K_INSTA_CACHE_FILE="$T/state/cache" \
+        sh "$T/refresh.sh" "$@"
+}
+run_meta refresh || bad 'частичный ответ Meta прерывает обновление'
+grep -Fxq '57.144.245.34 i.instagram.com' "$T/state/insta-hosts" &&
+    grep -Fxq '57.144.245.35 new-edge.fbcdn.net # z2ow-meta-observed' "$T/state/insta-hosts" &&
+    ! grep -Eq 'old-edge|unasked|127[.]0[.]0[.]1' "$T/state/insta-hosts" &&
+    grep -Fxq '57.144.245.21 user-edge.fbcdn.net # вручную' "$T/state/insta-hosts" &&
+    grep -Fxq '57.144.245.30 api.instagram.com' "$T/state/insta-hosts" \
+    && ok 'проверенные имена обновлены, снята только истёкшая запись z2ow' \
+    || bad 'нарушено обновление или владение записями Meta'
+grep -Fq '?name=api.instagram.com' "$INSTA_TEST_ROUTE_LOG" &&
+    ! grep -Eq '[?]name=(i[.]instagram[.]com|new-edge[.]fbcdn[.]net)' "$INSTA_TEST_ROUTE_LOG" &&
+    grep -Fxq 'api.instagram.com' "$T/state/pending" &&
+    ! grep -Eq '^(i[.]instagram[.]com|new-edge[.]fbcdn[.]net)$' "$T/state/pending" \
+    && ok 'DoH и очередь повтора охватывают только имена без подходящего ответа' \
+    || bad 'DoH или очередь повтора повторно использует успешно обновлённое имя'
+: > "$INSTA_TEST_ROUTE_LOG"
+run_meta retry || bad 'целевой повтор Meta завершился ошибкой'
+if grep -Fxq '57.144.245.38 api.instagram.com' "$T/state/insta-hosts" &&
+   grep -Fxq '57.144.245.35 new-edge.fbcdn.net # z2ow-meta-observed' "$T/state/insta-hosts" &&
+   ! grep -Eq 'old-edge|new-edge|"i[.]instagram[.]com"' "$INSTA_TEST_ROUTE_LOG" &&
+   ! grep -Fxq 'api.instagram.com' "$T/state/pending"; then
+    ok 'целевой повтор обновил нужное имя и сохранил действующие записи'
+else
+    bad 'целевой повтор повредил записи или запросил лишние имена'
 fi
 
 printf '\nSUITE[ow-insta-refresh-noop-backup]: pass=%s fail=%s\n' "$PASS" "$FAIL"

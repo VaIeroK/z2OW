@@ -8,17 +8,20 @@ Z2K_INSTA_UCI_MARKER="${Z2K_INSTA_UCI_MARKER:-${Z2K_STATE:-/etc/z2k/state}/.inst
 Z2K_INSTA_UCI_SECTION="${Z2K_INSTA_UCI_SECTION:-dhcp.@dnsmasq[0]}"
 Z2K_INSTA_UCI_BIN="${Z2K_INSTA_UCI_BIN:-uci}"
 Z2K_INSTA_DNSMASQ_INIT="${Z2K_INSTA_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
+Z2K_META_PENDING="${Z2K_META_PENDING:-${Z2K_INSTA_HOSTS_FILE%/*}/meta-dns-pending}"
+Z2K_META_HOSTS_FILE="${Z2K_META_HOSTS_FILE:-${Z2K_RUN:-/tmp/z2k/runtime}/meta-sni/hosts}"
+Z2K_META_DNS_EVENTS_DIR="${Z2K_META_DNS_EVENTS_DIR:-${Z2K_RUN:-/tmp/z2k/runtime}/meta-dns-events}"
 
 z2k_ow_insta_registered() {
-    "$Z2K_INSTA_UCI_BIN" -q show dhcp 2>/dev/null \
-        | tr -d "'\"" \
-        | grep -F ".addnhosts=$Z2K_INSTA_HOSTS_FILE" >/dev/null 2>&1
+    "$Z2K_INSTA_UCI_BIN" -q show dhcp 2>/dev/null | tr -d "'\"" |
+        awk -v path="$Z2K_INSTA_HOSTS_FILE" '/[.]addnhosts=/ {
+            sub(/^[^=]*=/, ""); for (i=1;i<=NF;i++) if ($i==path) found=1
+        } END {exit !found}'
 }
 
 z2k_ow_insta_restart_dnsmasq() {
     [ -x "$Z2K_INSTA_DNSMASQ_INIT" ] || return 1
-    # SIGHUP очищает DNS cache, но старая A-запись из addnhosts остаётся;
-    # перезапуск перечитывает атомарно заменённый файл и удаляет прежние записи.
+    # Перезапуск нужен при изменении списка файлов addnhosts в UCI.
     "$Z2K_INSTA_DNSMASQ_INIT" restart >/dev/null 2>&1
 }
 
@@ -50,7 +53,7 @@ z2k_ow_insta_show_running_config() {
         /^[[:space:]]*#/ || NF < 2 { next }
         $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
             ip=$1
-            for (i=2; i<=NF; i++)
+            for (i=2; i<=NF && $i !~ /^#/; i++)
                 if ($i ~ /^[a-zA-Z0-9.-]+$/) print "ip host " $i " " ip
         }
     ' "$Z2K_INSTA_HOSTS_FILE"
@@ -93,16 +96,17 @@ z2k_ow_insta_replace_hosts() {
     local _hosts="$1" _records="$2" _tmp="${Z2K_INSTA_HOSTS_FILE}.z2k.$$"
     [ -f "$Z2K_INSTA_HOSTS_FILE" ] && [ ! -L "$Z2K_INSTA_HOSTS_FILE" ] || return 1
     printf '%s\n' "$_records" | awk '
-        NF!=2 {exit 1}
+        !NF {next}
+        NF!=2 && !(NF==4 && $3=="#" && $4=="z2ow-meta-observed") {exit 1}
         $1 !~ /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ {exit 1}
         $2 !~ /^[a-zA-Z0-9.-]+$/ {exit 1}
         {n=split($1,p,"."); for(i=1;i<=n;i++) if(p[i]>255) exit 1}
         {print}
     ' >/dev/null || return 1
     awk -v hosts="$_hosts" '
-        BEGIN { n=split(hosts,h,/ +/); for(i=1;i<=n;i++) wanted[h[i]]=1 }
+        BEGIN { n=split(hosts,h,/[[:space:]]+/); for(i=1;i<=n;i++) wanted[h[i]]=1 }
         /^[[:space:]]*#/ || NF<2 {print; next}
-        wanted[$2] {next}
+        wanted[$2] && (NF==2 || (NF==4 && $3=="#" && $4=="z2ow-meta-observed")) {next}
         {print}
     ' "$Z2K_INSTA_HOSTS_FILE" > "$_tmp" || { rm -f "$_tmp"; return 1; }
     [ -z "$_records" ] || printf '%s\n' "$_records" >> "$_tmp" || { rm -f "$_tmp"; return 1; }
@@ -117,8 +121,20 @@ z2k_ow_insta_restore_hosts() {
 }
 
 z2k_ow_insta_commit() {
-    "$Z2K_INSTA_UCI_BIN" commit dhcp || return 1
-    z2k_ow_insta_restart_dnsmasq
+    # Файл уже зарегистрирован. SIGHUP перечитывает его и очищает кэш DNS.
+    ubus call service signal '{"name":"dnsmasq","signal":1}' >/dev/null 2>&1 ||
+        z2k_ow_insta_restart_dnsmasq
+}
+
+z2k_ow_meta_names() {
+    LC_ALL=C awk '
+        {host=tolower($0)}
+        length(host)<=253 && host ~ /(^|[.])(instagram[.]com|cdninstagram[.]com|fbcdn[.]net|whatsapp[.](com|net))$/ {
+            n=split(host, labels, ".")
+            for (i=1;i<=n;i++)
+                if (length(labels[i])>63 || labels[i] !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) next
+            if (!seen[host]++) print host
+        }'
 }
 
 z2k_ow_insta_flush_ip() {
@@ -213,7 +229,7 @@ z2k_ow_insta_resolve_hosts() {
         done
         # При отказе резолверов используем записи с действующим TTL и
         # ограниченный устаревший кэш; HTTPS/SNI probe проверит адреса.
-        if ! grep -q " $_host " "$_work" 2>/dev/null; then
+        if ! awk -v h="$_host" '$2==h {found=1; exit} END {exit !found}' "$_work"; then
             if [ -r "$_cache" ]; then
                 _cache_lines_before=$(wc -l < "$_result") || { rm -f "$_work" "$_tmp" "$_result"; return 1; }
                 awk -v h="$_host" -v now="$_now" -v grace="$_grace" \
@@ -264,5 +280,5 @@ z2k_ow_insta_uninstall() {
             z2k_ow_insta_restart_dnsmasq || return 1
         fi
     fi
-    rm -f "$Z2K_INSTA_HOSTS_FILE" "$Z2K_INSTA_UCI_MARKER"
+    rm -f "$Z2K_INSTA_HOSTS_FILE" "$Z2K_INSTA_UCI_MARKER" "$Z2K_META_PENDING"
 }

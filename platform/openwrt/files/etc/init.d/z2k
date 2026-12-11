@@ -338,6 +338,25 @@ _z2k_ow_start_service_impl() {
     _base="$(z2k_ow_optbase)" || return 1
     _qnum="${QNUM:-200}"
 
+    local _meta_hosts='' _meta_events=''
+    if [ "${Z2K_INSTA_DNS:-1}" != 0 ] && [ "${Z2K_INSTA_IP_REFRESH:-1}" != 0 ]; then
+        # nfqws2 пишет окно в отдельный каталог после сброса привилегий.
+        if [ ! -L "$Z2K_RUN/meta-sni" ] && mkdir -p "$Z2K_RUN/meta-sni" &&
+            chown "${WS_USER:-nobody}" "$Z2K_RUN/meta-sni" && chmod 0755 "$Z2K_RUN/meta-sni"; then
+            _meta_hosts="$Z2K_RUN/meta-sni/hosts"
+        fi
+        if [ -n "$_meta_hosts" ] && command -v tcpdump >/dev/null 2>&1 &&
+            [ ! -L "$Z2K_RUN/meta-dns-events" ] && mkdir -p "$Z2K_RUN/meta-dns-events" &&
+            chmod 0755 "$Z2K_RUN/meta-dns-events"; then
+            _meta_events="$Z2K_RUN/meta-dns-events"
+            procd_open_instance "meta-dns"
+            procd_set_param command /bin/sh "$Z2K_ROOT/platform/openwrt/meta-dns.sh" observe
+            procd_set_param env "Z2K_ROOT=$Z2K_ROOT" "Z2K_RUN=$Z2K_RUN" "Z2K_CONFIG=$Z2K_CONFIG" "OPENWRT_LAN=$OPENWRT_LAN"
+            procd_set_param respawn 3600 10 5
+            procd_close_instance
+        fi
+    fi
+
     procd_open_instance "z2k"
     # NFQWS2_OPT многострочный: ненумерованное раскрытие режет его на argv
     # ровно как do_nfqws/run_nfqws в S99zapret2.new и init.d/openwrt/zapret2.
@@ -346,6 +365,7 @@ _z2k_ow_start_service_impl() {
     # procd does not inherit this init shell's adapter environment. The Lua
     # persistence module must receive the OpenWrt state paths explicitly.
     procd_set_param env \
+        "Z2K_META_HOSTS_FILE=$_meta_hosts" "Z2K_META_DNS_EVENTS_DIR=$_meta_events" \
         "Z2K_GVSUB_STATUS=$Z2K_GVSUB_STATUS" \
         "Z2K_STATE_DIR_OVERRIDE=${Z2K_STATE_DIR_OVERRIDE:-$Z2K_AUTOCIRCULAR_DIR}" \
         "Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE=${Z2K_AUTOCIRCULAR_FALLBACK_OVERRIDE:-$Z2K_AUTOCIRCULAR_FALLBACK_DIR}"

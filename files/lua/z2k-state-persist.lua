@@ -592,6 +592,145 @@ local function apply_pin(askey, hostn, hrec)
   end
 end
 
+-- Окно имён Meta из SNI nfqws2 и вопросов к DNS роутера.
+local meta_hosts_file = os.getenv("Z2K_META_HOSTS_FILE")
+local meta_process_id = _G.getpid
+local meta_hosts, meta_app_seen = {}, {}
+local meta_builtin = {}
+for host in ([[instagram.com www.instagram.com graph.instagram.com api.instagram.com
+  i.instagram.com instagram.c10r.instagram.com static.cdninstagram.com scontent.cdninstagram.com
+  static.xx.fbcdn.net scontent.xx.fbcdn.net web.whatsapp.com www.whatsapp.com
+  scontent.whatsapp.net graph.whatsapp.com v.whatsapp.com static.whatsapp.net
+  mmg.whatsapp.net pps.whatsapp.net]]):gmatch("%S+") do
+  meta_builtin[host] = true
+end
+local meta_app_slots = {
+  ["test-gateway.instagram.com"] = 1,
+  ["i-fallback.instagram.com"] = 2,
+  ["graph-fallback.instagram.com"] = 3,
+}
+local meta_hosts_dirty, meta_hosts_pending
+
+local function publish_meta_hosts()
+  meta_hosts_pending = false
+  local tmp = meta_hosts_file .. ".tmp." .. meta_process_id()
+  local f = io.open(tmp, "w")
+  if not f then return end
+  local names = {}
+  for i = 1, 3 do
+    local host = meta_app_seen[i]
+    if host then names[#names + 1] = host end
+  end
+  for _, host in ipairs(meta_hosts) do names[#names + 1] = host end
+  local wrote = f:write(table.concat(names, "\n"), "\n")
+  local closed = f:close()
+  if wrote and closed and os.rename(tmp, meta_hosts_file) then
+    meta_hosts_dirty = false
+  else
+    os.remove(tmp)
+  end
+end
+
+local function meta_observed_name(host)
+  if type(host) ~= "string" or #host > 253 then return nil end
+  host = host:lower()
+  if meta_builtin[host] then return nil end
+  local zone = "." .. host
+  if not (zone:match("%.instagram%.com$") or zone:match("%.cdninstagram%.com$")
+       or zone:match("%.fbcdn%.net$") or zone:match("%.whatsapp%.com$")
+       or zone:match("%.whatsapp%.net$")) then return nil end
+  if host:find("[^a-z0-9.%-]") or host:find("..", 1, true) or host:sub(1, 1) == "." then return nil end
+  for label in host:gmatch("[^.]+") do
+    if #label > 63 or label:sub(1, 1) == "-" or label:sub(-1) == "-" then return nil end
+  end
+  return host
+end
+
+local function add_meta_host(name)
+  local host = meta_observed_name(name)
+  if not host then return end
+
+  -- Повторное наблюдение имени не меняет порядок окна и не пишет файл.
+  local slot = meta_app_slots[host]
+  if slot then
+    if not meta_app_seen[slot] then
+      meta_app_seen[slot] = host
+      meta_hosts_dirty = true
+    end
+  else
+    local retained = false
+    for _, retained_host in ipairs(meta_hosts) do
+      if host == retained_host then retained = true; break end
+    end
+    if not retained then
+      table.insert(meta_hosts, 1, host)
+      -- Храним до 11 CDN-имён и три отдельных имени приложения.
+      meta_hosts[12] = nil
+      meta_hosts_dirty = true
+    end
+  end
+end
+
+local function schedule_meta_publish()
+  if meta_hosts_dirty and not meta_hosts_pending then
+    timer_set("z2k_meta_hosts", publish_meta_hosts, 1000, true)
+    meta_hosts_pending = true
+  end
+end
+
+local observe_meta_enabled = meta_hosts_file and meta_hosts_file ~= ""
+  and type(timer_set) == "function" and type(meta_process_id) == "function"
+
+local function observe_meta_host(desync)
+  local track = desync and desync.track
+  if not track or track.hostname_is_ip or not desync.outgoing then return end
+  local payload = desync.l7payload
+  if payload ~= "tls_client_hello" and payload ~= "quic_initial" then return end
+  add_meta_host(track.hostname)
+  schedule_meta_publish()
+end
+
+local meta_dns_dir = os.getenv("Z2K_META_DNS_EVENTS_DIR")
+local meta_dns_session, meta_dns_seq = nil, 0
+
+local function read_dns_observations()
+  local f = io.open(meta_dns_dir .. "/session", "r")
+  if not f then return end
+  local session = f:read(64)
+  f:close()
+  session = session and session:match("^([0-9%-]+)\n$")
+  if not session then return end
+  if session ~= meta_dns_session then
+    meta_dns_session, meta_dns_seq = session, 0
+  end
+  local events = {}
+  for slot = 0, 1 do
+    f = io.open(meta_dns_dir .. "/events." .. slot, "r")
+    if f then
+      local data = f:read(65536) or ""
+      f:close()
+      for generation, seq, name in data:gmatch("([0-9%-]+) (%d+) ([a-z0-9.%-]+)\n") do
+        seq = tonumber(seq)
+        if generation == session and seq > meta_dns_seq then
+          events[#events + 1] = {seq = seq, name = name}
+        end
+      end
+    end
+  end
+  table.sort(events, function(a,b) return a.seq < b.seq end)
+  for _, event in ipairs(events) do
+    if event.seq > meta_dns_seq then
+      add_meta_host(event.name)
+      meta_dns_seq = event.seq
+    end
+  end
+  schedule_meta_publish()
+end
+
+if observe_meta_enabled and meta_dns_dir and meta_dns_dir ~= "" then
+  timer_set("z2k_meta_dns", read_dns_observations, 1000, false)
+end
+
 -- ---------------------------------------------------------------------------
 -- wrap circular() — persistence + explicit operator reconciliation.
 -- No automatic success-based override of circular's result.
@@ -599,6 +738,7 @@ end
 if type(circular) == "function" then
   local orig_circular = circular
   circular = function(ctx, desync)
+    if observe_meta_enabled then pcall(observe_meta_host, desync) end
     local askey_before, hostn_before, hrec_before
     local nstrategy_before_circular   -- used for initial seed recovery
     -- pre-block errors stay swallowed: never break the nfqws desync path.

@@ -1060,7 +1060,7 @@ main() {
     # пользователя и выбирает хранилище записей для текущей платформы.
     if [ -x "${ZAPRET2_DIR}/z2k-insta-ip-refresh.sh" ]; then
         log_msg "Running insta-ip refresh..."
-        sh "${ZAPRET2_DIR}/z2k-insta-ip-refresh.sh" >/dev/null 2>&1 || \
+        CONFIG_FILE="$CONFIG_FILE" sh "${ZAPRET2_DIR}/z2k-insta-ip-refresh.sh" >/dev/null 2>&1 || \
             log_msg "WARN: insta-ip refresh exited non-zero"
     fi
 
