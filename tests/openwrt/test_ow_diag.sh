@@ -26,7 +26,6 @@ assert_contains "adapter hook exported" "$ENV" 'Z2K_DIAG_HOOK='
 assert_contains "adapter hook reads procd state" "$AD" '"$_init" running'
 assert_not_contains "диагностика OpenWrt не проверяет старые отказы CONNECT-релея" "$AD" 'CONNECT throttled|tg-mtproxy-client'
 assert_contains "adapter hook uses canonical core-ready predicate" "$AD" 'z2k_ow_core_ready'
-assert_contains "adapter hook checks nft NFQUEUE" "$AD" 'queue flags bypass to 200'
 assert_contains "adapter hook uses OpenWrt nfq path" "$AD" 'Z2K_NFQWS2'
 assert_contains "common diagnostic uses canonical nfq path" "$DIAG" 'Z2K_NFQWS2:-'
 assert_contains "direct OpenWrt diagnostic bootstraps platform env" "$DIAG" 'platform/openwrt/paths.sh'
@@ -316,5 +315,36 @@ _fw4_lines=$(grep -c 'z2k-fw4' "$T/diag-fw4.txt" || true)
 assert_eq "firewall report caps recovery journal to twenty records" 20 "$_fw4_lines"
 assert_contains "firewall report includes the newest recovery record" "$T/diag-fw4.txt" 'recovery-25'
 assert_not_contains "firewall report drops older recovery records" "$T/diag-fw4.txt" 'recovery-5'
+
+# В каждой цепочке есть также правило очереди с похожим номером.
+cat > "$T/bin/nft" <<'EOF'
+#!/bin/sh
+case "$*" in
+    'list chain inet zapret2 postnat'|'list chain inet zapret2 prenat')
+        i=0
+        while [ "$i" -lt "$RULES_PER_CHAIN" ]; do
+            echo "queue flags bypass to $TEST_QUEUE"
+            i=$((i + 1))
+        done
+        echo "queue flags bypass to ${TEST_QUEUE}0"
+        ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/nft"
+
+queue_health() {
+    printf 'QNUM=%s\nDISABLE_IPV6=%s\n' "$1" "$2" > "$T/queue-config"
+    PATH="$T/bin:$PATH" Z2K_ROOT="$REPO" Z2K_CONFIG="$T/queue-config" \
+        TEST_QUEUE="$1" RULES_PER_CHAIN="$3" sh "$AD" health > "$T/queue-health" 2>/dev/null
+}
+queue_health 200 1 2
+assert_not_contains "четырёх правил достаточно без IPv6" "$T/queue-health" 'NFQUEUE:'
+queue_health 300 0 4
+assert_not_contains "восемь правил настроенной очереди покрывают IPv4 и IPv6" "$T/queue-health" 'NFQUEUE:'
+queue_health 300 0 2
+assert_contains "при включённом IPv6 диагностика замечает недостающие правила" "$T/queue-health" 'NFQUEUE: правил 4, ожидается 8'
+queue_health 200 1 1
+assert_contains "без IPv6 диагностика ожидает четыре правила своей очереди" "$T/queue-health" 'NFQUEUE: правил 2, ожидается 4'
 
 _t_done
