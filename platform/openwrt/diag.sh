@@ -154,9 +154,17 @@ print_health() {
     nfq=$(_count_process '[/]nfqws2')
     [ -n "$nfq" ] || nfq=0
     [ "$nfq" -eq 1 ] 2>/dev/null || _add "nfqws2: процессов $nfq, ожидается ровно 1"
-    rules=$(nft list ruleset 2>/dev/null | grep -c 'queue flags bypass to 200' || true)
-    [ -n "$rules" ] || rules=0
-    [ "$rules" -eq 8 ] 2>/dev/null || _add "NFQUEUE: правил $rules, ожидается 8"
+    local expected=8 out_stats in_stats
+    grep -qx 'DISABLE_IPV6=1' "$_cfg" 2>/dev/null && expected=4
+    out_stats=$(_ow_diag_queue_stats postnat "$_qnum")
+    in_stats=$(_ow_diag_queue_stats prenat "$_qnum")
+    case "$out_stats $in_stats" in
+        *unavailable\ unavailable\ unavailable*) _add "NFQUEUE: не удалось прочитать правила" ;;
+        *)
+            rules=$((${out_stats%% *} + ${in_stats%% *}))
+            [ "$rules" -eq "$expected" ] || _add "NFQUEUE: правил $rules, ожидается $expected"
+            ;;
+    esac
     tg_pid=$(z2k_ow_tg_pids)
     [ -n "$tg_pid" ] || tg_pid=0
     if z2k_ow_tg_arch_supported && ! _tg_disabled && [ "$tg_pid" -lt 1 ] 2>/dev/null; then
