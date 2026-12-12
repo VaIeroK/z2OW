@@ -3387,7 +3387,7 @@ tcp16_status_json() {
     [ -r "$duration_file" ] && duration=$(cat "$duration_file" 2>/dev/null)
     case "$duration" in ''|*[!0-9]*) duration="" ;; esac
     case "$f" in 1) verdict=blocked ;; 0) verdict=clear ;; esac
-    grep -q -- '--lua-desync=z2k_sni_pick' "$CONFIG_FILE" 2>/dev/null && in_cfg=true
+    grep -Eq -- '--lua-desync=z2k_sni_(pick|fake)(:|[[:space:]]|$)' "$CONFIG_FILE" 2>/dev/null && in_cfg=true
     printf '{"ok":true,"measured":'; json_string "$f"
     printf ',"verdict":'; json_string "$verdict"
     printf ',"timestamp":'; json_string "$ts"

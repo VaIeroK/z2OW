@@ -324,8 +324,8 @@ reconcile_config() {
             command -v create_official_config >/dev/null 2>&1 || exit 1
             create_official_config "$_tmpcfg" >/dev/null 2>&1
         ); then
-        _have=0; grep -q -- "--lua-desync=z2k_sni_pick" "$CONFIG" 2>/dev/null && _have=1
-        _new=0; grep -q -- "--lua-desync=z2k_sni_pick" "$_tmpcfg" 2>/dev/null && _new=1
+        _have=0; grep -Eq -- '--lua-desync=z2k_sni_(pick|fake)(:|[[:space:]]|$)' "$CONFIG" 2>/dev/null && _have=1
+        _new=0; grep -Eq -- '--lua-desync=z2k_sni_(pick|fake)(:|[[:space:]]|$)' "$_tmpcfg" 2>/dev/null && _new=1
         if [ "$_have" = "$_new" ]; then
             echo "механизм в конфиге: $_have — пересборка не нужна"
         elif [ -r "$ZAPRET2_DIR/z2k-config-validator.sh" ] \
