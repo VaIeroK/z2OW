@@ -332,7 +332,18 @@ z2k_ow_system_dependencies() {
     # Обычный add/install оставляет уже установленный пакет той же версии на месте.
     case "$_pkg_manager" in
         apk) apk fix --reinstall curl || _status=$? ;;
-        opkg) opkg --force-reinstall install curl || _status=$? ;;
+        opkg)
+            # opkg может оставить старую libcurl4 после установки нового curl.
+            # Обновляем библиотеку только при наличии версии установленного клиента.
+            local _curl_version _libcurl_update
+            _curl_version=$(opkg list-installed curl | awk '$1 == "curl" {print $3; exit}')
+            _libcurl_update=$(opkg list-upgradable | awk '$1 == "libcurl4" {print $5; exit}')
+            if [ -n "$_curl_version" ] && [ "$_libcurl_update" = "$_curl_version" ]; then
+                opkg upgrade libcurl4 || return 1
+                z2k_ow_curl_ready && return 0
+            fi
+            opkg --force-reinstall install curl || _status=$?
+            ;;
     esac
     if [ "$_status" != 0 ] || ! z2k_ow_curl_ready; then
         echo "z2k-openwrt: curl не работает после установки системных зависимостей" >&2
