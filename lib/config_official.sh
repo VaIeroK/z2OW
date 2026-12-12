@@ -2580,10 +2580,6 @@ GAME_WARP_ENABLED=${saved_GAME_WARP_ENABLED}
 # daemon, который юзер явно остановил.
 TG_PROXY_USER_DISABLED=${saved_TG_PROXY_USER_DISABLED}
 
-# Telegram server UDP forwarding through the separate authenticated WSS/TUN.
-# 0 disables only the UDP leg; the existing TCP tunnel remains independent.
-Z2K_TG_UDP_RELAY=${saved_Z2K_TG_UDP_RELAY}
-
 # RST ретрансмиттеру после фиксации неудачи ротатором (аргумент reset у
 # circular, документация nfqws2). 1 — включено; 0 — откат, если на линии
 # RST рвёт живые потоки.
